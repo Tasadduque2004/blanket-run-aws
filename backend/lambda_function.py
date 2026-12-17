@@ -32,35 +32,14 @@ def respond(status, data):
         'body': json.dumps(data, cls=DecimalEncoder)
     }
 
-def seed_if_empty():
-    shelters = shelters_table.scan().get('Items', [])
-    if not shelters:
-        default_shelters = [
-            {'shelterId': 'sh-1', 'name': 'Kashmere Gate Night Shelter', 'area': 'North Delhi', 'needed': 40, 'fulfilled': 12, 'urgency': 'HIGH'},
-            {'shelterId': 'sh-2', 'name': 'AIIMS Rain Basera #4', 'area': 'South Delhi', 'needed': 25, 'fulfilled': 15, 'urgency': 'MEDIUM'},
-            {'shelterId': 'sh-3', 'name': 'Nizamuddin Winter Camp', 'area': 'Central Delhi', 'needed': 50, 'fulfilled': 10, 'urgency': 'CRITICAL'}
-        ]
-        for s in default_shelters:
-            shelters_table.put_item(Item=s)
-        shelters = default_shelters
-
-    pickups = pickups_table.scan().get('Items', [])
-    if not pickups:
-        default_pickups = [
-            {'pickupId': 'pk-101', 'donorName': 'Rohan Mehta', 'donorEmail': 'rohan@demo.in', 'area': 'Connaught Place', 'itemsSummary': '10 Heavy Woollen Blankets', 'blanketCount': 10, 'status': 'AVAILABLE', 'claimedBy': '', 'targetShelter': '', 'handoffPin': '4829', 'photoUrl': '', 'createdAt': int(time.time()) - 3600},
-            {'pickupId': 'pk-102', 'donorName': 'Ananya Sharma', 'donorEmail': 'ananya@demo.in', 'area': 'Hauz Khas', 'itemsSummary': '6 Winter Jackets + 4 Blankets', 'blanketCount': 10, 'status': 'CLAIMED', 'claimedBy': 'vikram.vol@demo.in', 'targetShelter': '', 'handoffPin': '7314', 'photoUrl': '', 'createdAt': int(time.time()) - 1800}
-        ]
-        for p in default_pickups:
-            pickups_table.put_item(Item=p)
-        pickups = default_pickups
-    return pickups, shelters
-
 def lambda_handler(event, context):
     method = event.get('requestContext', {}).get('http', {}).get('method', 'GET')
 
     if method == 'GET':
-        pickups, shelters = seed_if_empty()
+        pickups = pickups_table.scan().get('Items', [])
+        shelters = shelters_table.scan().get('Items', [])
         pickups.sort(key=lambda x: int(x.get('createdAt', 0)), reverse=True)
+        shelters.sort(key=lambda x: int(x.get('createdAt', 0)), reverse=True)
         return respond(200, {'pickups': pickups, 'shelters': shelters})
 
     if method == 'POST':
@@ -84,8 +63,8 @@ def lambda_handler(event, context):
             pin = str(random.randint(1000, 9999))
             item = {
                 'pickupId': 'pk-' + str(uuid.uuid4())[:6],
-                'donorName': body.get('donorName', 'Anonymous Donor'),
-                'donorEmail': body.get('userEmail', 'guest@blanketrun.in'),
+                'donorName': body.get('donorName', 'Donor'),
+                'donorEmail': body.get('userEmail', ''),
                 'area': body['area'],
                 'itemsSummary': body['itemsSummary'],
                 'blanketCount': int(body.get('blanketCount', 1)),
@@ -97,7 +76,11 @@ def lambda_handler(event, context):
                 'createdAt': int(time.time())
             }
             pickups_table.put_item(Item=item)
-            return respond(200, {'message': f'Donation listed on AWS (Handoff PIN: {pin})', 'item': item})
+            return respond(200, {'message': f'Donation listed (Handoff PIN: {pin})', 'item': item})
+
+        if action == 'delete_pickup':
+            pickups_table.delete_item(Key={'pickupId': body['pickupId']})
+            return respond(200, {'message': 'Listing removed.'})
 
         if action == 'claim_pickup':
             volunteer = body.get('volunteerName') or body.get('userEmail') or 'Volunteer'
@@ -110,15 +93,15 @@ def lambda_handler(event, context):
                     ExpressionAttributeValues={':claimed': 'CLAIMED', ':vol': volunteer},
                     ReturnValues='ALL_NEW'
                 )
-                pin = res.get('Attributes', {}).get('handoffPin', '1234')
+                pin = res.get('Attributes', {}).get('handoffPin', '')
                 return respond(200, {
-                    'message': f'Locked & claimed by {volunteer}! (PIN: {pin})',
+                    'message': f'Claimed by {volunteer} (PIN: {pin})',
                     'code': 'LOCK_ACQUIRED',
                     'handoffPin': pin
                 })
             except Exception:
                 return respond(409, {
-                    'error': 'ConditionalCheckFailedException: Already claimed by another volunteer!',
+                    'error': 'ConditionalCheckFailedException: Already claimed by another volunteer.',
                     'code': 'LOCK_CONFLICT'
                 })
 
@@ -140,9 +123,23 @@ def lambda_handler(event, context):
                     UpdateExpression="SET fulfilled = fulfilled + :q",
                     ExpressionAttributeValues={':q': qty}
                 )
-                return respond(200, {'message': f'Delivered {qty} items & updated shelter inventory!'})
+                return respond(200, {'message': f'Delivered {qty} units and updated shelter stock.'})
             except Exception:
                 return respond(409, {'error': 'Pickup must be CLAIMED before delivery.'})
+
+        if action == 'create_shelter':
+            needed = int(body.get('needed', 20))
+            item = {
+                'shelterId': 'sh-' + str(uuid.uuid4())[:6],
+                'name': body['name'],
+                'area': body['area'],
+                'needed': needed,
+                'fulfilled': 0,
+                'urgency': body.get('urgency', 'HIGH'),
+                'createdAt': int(time.time())
+            }
+            shelters_table.put_item(Item=item)
+            return respond(200, {'message': 'Shelter registered.', 'item': item})
 
         if action == 'update_shelter_need':
             shelters_table.update_item(
@@ -150,6 +147,6 @@ def lambda_handler(event, context):
                 UpdateExpression="SET needed = :n, urgency = :u",
                 ExpressionAttributeValues={':n': int(body['needed']), ':u': body.get('urgency', 'HIGH')}
             )
-            return respond(200, {'message': 'Shelter requirement updated mid-route!'})
+            return respond(200, {'message': 'Shelter need updated.'})
 
     return respond(400, {'error': 'Invalid request'})
