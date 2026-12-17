@@ -515,7 +515,7 @@ export default function App() {
     );
   }
 
-  // ==================== SPACIOUS, ATTRACTIVE VISITOR LANDING PAGE ====================
+  // ==================== SPACIOUS, RICH VISITOR LANDING PAGE ====================
   if (!user) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-sky-50 via-white to-slate-50 text-slate-900 flex flex-col justify-between relative overflow-hidden">
@@ -573,7 +573,6 @@ export default function App() {
                 Connect warm blanket donations with verified field volunteers and night shelters in real time - zero duplicate donor calls, photo-verified handoffs, and live shelter inventory.
               </p>
 
-              {/* Feature Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
                 <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
@@ -599,7 +598,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Spacious Auth Card */}
             <div className="lg:col-span-5">
               {pendingVerifyEmail ? (
                 <div className="p-8 sm:p-10 rounded-3xl bg-white border border-slate-200 shadow-2xl shadow-sky-900/10 space-y-5 text-center">
@@ -734,7 +732,7 @@ export default function App() {
             </div>
           </section>
 
-          {/* Dedicated How It Works Section on Visitor Page */}
+          {/* How It Works */}
           <section id="how-it-works" className="pt-8 border-t border-slate-200/80 space-y-10">
             <div className="text-center max-w-2xl mx-auto space-y-3">
               <span className="text-xs font-bold uppercase tracking-widest text-sky-600">Simple & Reliable Workflow</span>
@@ -779,7 +777,8 @@ export default function App() {
               </div>
             </div>
           </section>
-          {/* Roles Section */}
+
+          {/* Community Roles */}
           <section className="pt-8 border-t border-slate-200/80 space-y-10">
             <div className="text-center max-w-2xl mx-auto space-y-3">
               <span className="text-xs font-bold uppercase tracking-widest text-sky-600">Community Roles</span>
@@ -822,7 +821,7 @@ export default function App() {
             </div>
           </section>
 
-          {/* Safety & FAQ Grid */}
+          {/* Safety & FAQ */}
           <section className="pt-8 border-t border-slate-200/80 space-y-8">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <span className="text-xs font-bold uppercase tracking-widest text-sky-600">Trust & Reliability</span>
@@ -884,7 +883,7 @@ export default function App() {
     );
   }
 
-  // ==================== SPACIOUS, EXECUTIVE AUTHENTICATED WORKSPACE ====================
+  // ==================== CLEAN AUTHENTICATED DASHBOARD ====================
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between">
       <InfoModal infoPage={infoPage} onClose={closeOverlay} />
@@ -971,7 +970,6 @@ export default function App() {
 
         <main className="max-w-7xl mx-auto px-5 sm:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
           <div className="lg:col-span-9 space-y-8">
-            {/* Executive Welcome Banner */}
             <div className="p-7 sm:p-8 rounded-3xl bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-700 text-white shadow-xl shadow-sky-900/10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
               <div className="space-y-2">
                 <span className="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-white/15 border border-white/20">
@@ -992,7 +990,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* Spacious KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
                 <div>
@@ -1047,7 +1044,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Navigation Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
                 {[
@@ -1072,7 +1068,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* TAB 1: PICKUP BOARD */}
             {tab === 'board' && (
               <div className="space-y-5">
                 <div className="flex flex-wrap gap-3 items-center justify-between bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
@@ -1214,7 +1209,6 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 2: DONATE */}
             {tab === 'donate' && (
               <form onSubmit={handleCreatePickup} className="max-w-xl p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
                 <div className="flex items-center justify-between">
@@ -1252,7 +1246,6 @@ export default function App() {
               </form>
             )}
 
-            {/* TAB 3: SHELTERS */}
             {tab === 'shelters' && (
               <div className="space-y-6">
                 <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-4 items-end">
@@ -1329,96 +1322,6 @@ export default function App() {
               </div>
             </div>
           </aside>
-          {/* Roles Section */}
-          <section className="pt-8 border-t border-slate-200/80 space-y-10">
-            <div className="text-center max-w-2xl mx-auto space-y-3">
-              <span className="text-xs font-bold uppercase tracking-widest text-sky-600">Community Roles</span>
-              <h2 className="text-3xl font-extrabold text-slate-900">Built for Everyone in the Drive</h2>
-              <p className="text-base text-slate-600">
-                One workspace tailored for generous donors, active volunteers, and night shelter teams.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="p-7 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-3">
-                <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200">For Donors</span>
-                <h3 className="text-lg font-bold text-slate-900">Trackable Giving</h3>
-                <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
-                  <li>List blankets or winter jackets in under 30 seconds</li>
-                  <li>Attach an optional bundle photo for verification</li>
-                  <li>Verify volunteer pickup using your 4-digit Handoff PIN</li>
-                </ul>
-              </div>
-
-              <div className="p-7 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-3">
-                <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">For Volunteers</span>
-                <h3 className="text-lg font-bold text-slate-900">Zero Wasted Trips</h3>
-                <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
-                  <li>Claim available bundles with instant cloud locking</li>
-                  <li>See recommended high-urgency shelters first</li>
-                  <li>Works reliably even on patchy winter night networks</li>
-                </ul>
-              </div>
-
-              <div className="p-7 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-3">
-                <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">For Shelters</span>
-                <h3 className="text-lg font-bold text-slate-900">Live Stock Accuracy</h3>
-                <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
-                  <li>Register your Rain Basera and set blanket goals</li>
-                  <li>Update urgent requirements mid-drive anytime</li>
-                  <li>Watch fulfilled counts increment automatically on delivery</li>
-                </ul>
-              </div>
-            </div>
-          </section>
-
-          {/* Safety & FAQ Grid */}
-          <section className="pt-8 border-t border-slate-200/80 space-y-8">
-            <div className="text-center max-w-2xl mx-auto space-y-2">
-              <span className="text-xs font-bold uppercase tracking-widest text-sky-600">Trust & Reliability</span>
-              <h2 className="text-3xl font-extrabold text-slate-900">Frequently Asked Questions</h2>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-                <h3 className="font-bold text-base text-slate-900">How are duplicate donor calls prevented?</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  When a volunteer clicks Claim Pickup, a conditional lock marks the bundle as claimed atomically. Any second concurrent request is immediately rejected.
-                </p>
-              </div>
-              <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-                <h3 className="font-bold text-base text-slate-900">What pickup location details should donors enter?</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Donors only need to share a neighborhood, metro gate, or public landmark. Confirm the 4-digit Handoff PIN in person before handing over items.
-                </p>
-              </div>
-              <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-                <h3 className="font-bold text-base text-slate-900">Why is email verification required?</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Verifying every Google or Email account keeps fake listings out and ensures volunteers and donors are accountable.
-                </p>
-              </div>
-              <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-                <h3 className="font-bold text-base text-slate-900">What happens if my internet disconnects?</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  BlanketRun automatically caches your latest synced pickup and shelter board locally so you can still view essential details offline.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-8 sm:p-10 rounded-3xl bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-700 text-white shadow-xl flex flex-col sm:flex-row items-center justify-between gap-6">
-              <div className="space-y-1.5 text-center sm:text-left">
-                <h3 className="text-2xl font-extrabold">Ready to coordinate a winter drive?</h3>
-                <p className="text-sm text-sky-100">Sign in with your verified Google or Email account to get started in seconds.</p>
-              </div>
-              <button
-                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                className="shrink-0 px-6 py-3 rounded-xl bg-white text-sky-700 hover:bg-sky-50 font-bold text-sm shadow-md transition"
-              >
-                Get Started Now
-              </button>
-            </div>
-          </section>
         </main>
       </div>
 
@@ -1514,4 +1417,3 @@ export default function App() {
     </div>
   );
 }
-
