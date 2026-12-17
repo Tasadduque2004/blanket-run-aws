@@ -101,12 +101,18 @@ def lambda_handler(event, context):
             return respond(200, {'uploadUrl': upload_url, 'publicUrl': public_url})
 
         if action == 'create_pickup':
+            raw_phone = body.get('donorPhone', '')
+            digits = re.sub(r'\D', '', raw_phone)
+            if len(digits) == 12 and digits.startswith('91'):
+                digits = digits[2:]
+            if not re.match(r'^[6-9]\d{9}$', digits) or len(set(digits)) == 1:
+                return respond(400, {'error': 'Please enter a valid 10-digit Indian mobile number.'})
             pin = str(random.randint(1000, 9999))
             item = {
                 'pickupId': 'pk-' + str(uuid.uuid4())[:6],
                 'donorName': body.get('donorName', 'Donor'),
                 'donorEmail': actor_email,
-                'donorPhone': body.get('donorPhone', ''),
+                'donorPhone': f'+91 {digits}',
                 'area': body['area'],
                 'fullAddress': body.get('fullAddress', ''),
                 'itemsSummary': body['itemsSummary'],
@@ -205,3 +211,4 @@ def lambda_handler(event, context):
             return respond(200, {'message': 'Shelter need updated.'})
 
     return respond(400, {'error': 'Invalid request'})
+

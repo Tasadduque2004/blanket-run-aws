@@ -323,6 +323,11 @@ export default function App() {
 
   const handleCreatePickup = async (e) => {
     e.preventDefault();
+    let phoneDigits = donorForm.donorPhone.replace(/\D/g, '');
+    if (phoneDigits.length === 12 && phoneDigits.startsWith('91')) phoneDigits = phoneDigits.slice(2);
+    if (!/^[6-9]\d{9}$/.test(phoneDigits) || new Set(phoneDigits).size === 1) {
+      return showToast('Enter a valid 10-digit mobile number (starting with 6-9).', 'error');
+    }
     let photoUrl = '';
     if (photoFile) {
       setUploadingPhoto(true);
@@ -1316,7 +1321,7 @@ export default function App() {
                   </div>
                   <div>
                     <label className="text-sm font-semibold text-slate-700">Contact Phone (Private)</label>
-                    <input type="tel" required placeholder="e.g., +91 9876543210" value={donorForm.donorPhone} onChange={e => setDonorForm({ ...donorForm, donorPhone: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                    <input type="tel" required placeholder="10-digit mobile (e.g., 9811234567)" maxLength={14} value={donorForm.donorPhone} onChange={e => setDonorForm({ ...donorForm, donorPhone: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
                   </div>
                 </div>
                 <div>
@@ -1502,3 +1507,4 @@ export default function App() {
     </div>
   );
 }
+
