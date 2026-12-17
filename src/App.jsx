@@ -328,6 +328,11 @@ export default function App() {
     if (!/^[6-9]\d{9}$/.test(phoneDigits) || new Set(phoneDigits).size === 1) {
       return showToast('Enter a valid 10-digit mobile number (starting with 6-9).', 'error');
     }
+    let phoneDigits = donorForm.donorPhone.replace(/\D/g, '');
+    if (phoneDigits.length === 12 && phoneDigits.startsWith('91')) phoneDigits = phoneDigits.slice(2);
+    if (!/^[6-9]\d{9}$/.test(phoneDigits) || new Set(phoneDigits).size === 1) {
+      return showToast('Enter a valid 10-digit mobile number (starting with 6-9).', 'error');
+    }
     let photoUrl = '';
     if (photoFile) {
       setUploadingPhoto(true);
@@ -1507,4 +1512,5 @@ export default function App() {
     </div>
   );
 }
+
 
