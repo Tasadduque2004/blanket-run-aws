@@ -39,13 +39,14 @@ def sanitize_pickup(item, viewer_email):
     is_claimer = bool(viewer_email and claimer_email == viewer_email)
     status = item.get('status', 'AVAILABLE')
 
-    # Full address, phone & PIN are hidden from public and ONLY revealed to owner or assigned volunteer!
     show_private = is_owner or (is_claimer and status in ('CLAIMED', 'DELIVERED'))
 
     return {
         'pickupId': item.get('pickupId'),
         'area': item.get('area'),
         'fullAddress': item.get('fullAddress', '') if show_private else '',
+        'lat': item.get('lat', '') if show_private else '',
+        'lng': item.get('lng', '') if show_private else '',
         'donorPhone': item.get('donorPhone', '') if show_private else '',
         'donorEmail': donor_email if show_private else '',
         'itemsSummary': item.get('itemsSummary'),
@@ -107,6 +108,7 @@ def lambda_handler(event, context):
                 digits = digits[2:]
             if not re.match(r'^[6-9]\d{9}$', digits) or len(set(digits)) == 1:
                 return respond(400, {'error': 'Please enter a valid 10-digit Indian mobile number.'})
+
             pin = str(random.randint(1000, 9999))
             item = {
                 'pickupId': 'pk-' + str(uuid.uuid4())[:6],
@@ -115,6 +117,8 @@ def lambda_handler(event, context):
                 'donorPhone': f'+91 {digits}',
                 'area': body['area'],
                 'fullAddress': body.get('fullAddress', ''),
+                'lat': str(body.get('lat', '')),
+                'lng': str(body.get('lng', '')),
                 'itemsSummary': body['itemsSummary'],
                 'blanketCount': int(body.get('blanketCount', 1)),
                 'status': 'AVAILABLE',
@@ -126,7 +130,7 @@ def lambda_handler(event, context):
                 'createdAt': int(time.time())
             }
             pickups_table.put_item(Item=item)
-            return respond(200, {'message': f'Donation published! Your private Handoff PIN: {pin}'})
+            return respond(200, {'message': f'Donation published! Private Handoff PIN: {pin}'})
 
         if action == 'delete_pickup':
             res = pickups_table.get_item(Key={'pickupId': body['pickupId']})
@@ -194,6 +198,8 @@ def lambda_handler(event, context):
                 'name': body['name'],
                 'area': body['area'],
                 'address': body.get('address', ''),
+                'lat': str(body.get('lat', '')),
+                'lng': str(body.get('lng', '')),
                 'needed': needed,
                 'fulfilled': 0,
                 'urgency': body.get('urgency', 'HIGH'),
@@ -211,4 +217,3 @@ def lambda_handler(event, context):
             return respond(200, {'message': 'Shelter need updated.'})
 
     return respond(400, {'error': 'Invalid request'})
-

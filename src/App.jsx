@@ -5,7 +5,7 @@ import {
   Search, Download, ShieldCheck, MapPin, Clock,
   HelpCircle, Info, Lock, Camera, KeyRound, MoreVertical, Settings, Trash2, Copy,
   Eye, EyeOff, ArrowLeft, MailCheck, ArrowRight, Building2, Gift, ClipboardCheck,
-  Menu, PanelLeftClose, Phone, Navigation
+  Menu, PanelLeftClose, Phone, Navigation, LocateFixed
 } from 'lucide-react';
 import {
   auth, googleProvider, isFirebaseConfigured,
@@ -28,7 +28,8 @@ function GoogleIcon() {
   );
 }
 
-function mapsUrl(query) {
+function mapsUrl(query, lat, lng) {
+  if (lat && lng) return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
@@ -62,7 +63,7 @@ function InfoModal({ infoPage, onClose }) {
             <div className="p-5 rounded-2xl bg-sky-50 border border-sky-100 space-y-2">
               <span className="text-xs font-bold text-sky-700 uppercase">Step 01</span>
               <h3 className="font-bold text-slate-900 text-base">List a Bundle</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Enter area, full pickup address, and phone. Exact address, phone, and PIN stay hidden until claimed.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Enter address (or tap Live GPS Location) and verified mobile. Exact address, phone, and PIN stay hidden until claimed.</p>
             </div>
             <div className="p-5 rounded-2xl bg-amber-50 border border-amber-100 space-y-2">
               <span className="text-xs font-bold text-amber-700 uppercase">Step 02</span>
@@ -83,7 +84,7 @@ function InfoModal({ infoPage, onClose }) {
               <strong className="text-slate-900">BlanketRun</strong> is a winter relief coordination platform built to connect generous donors, field volunteers, and local night shelters with real-time transparency and privacy.
             </p>
             <p>
-              Public listings only display general neighborhood areas. Exact pickup addresses, phone numbers, and 4-digit Handoff PINs are unlocked exclusively for the assigned volunteer.
+              Public listings only display general neighborhood areas. Exact pickup addresses, GPS pins, phone numbers, and 4-digit Handoff PINs are unlocked exclusively for the assigned volunteer.
             </p>
           </div>
         )}
@@ -92,8 +93,8 @@ function InfoModal({ infoPage, onClose }) {
           <div className="space-y-4 text-sm leading-relaxed text-slate-600">
             <p className="text-xs text-slate-400">Effective Date: December 2026</p>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">1. Address & Contact Protection</h3>
-              <p>Exact pickup addresses, phone numbers, and handoff PINs are masked on public endpoints and shared only after a verified volunteer claims the pickup.</p>
+              <h3 className="font-bold text-slate-900 text-base">1. Address, GPS & Contact Protection</h3>
+              <p>Exact pickup addresses, GPS coordinates, phone numbers, and handoff PINs are masked on public endpoints and shared only after a verified volunteer claims the pickup.</p>
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-base">2. Verified Accounts</h3>
@@ -151,8 +152,9 @@ export default function App() {
     }
   });
 
-  const [donorForm, setDonorForm] = useState({ area: '', fullAddress: '', donorPhone: '', itemsSummary: '', blanketCount: 5 });
-  const [shelterForm, setShelterForm] = useState({ name: '', area: '', address: '', needed: 25, urgency: 'HIGH' });
+  const [donorForm, setDonorForm] = useState({ area: '', fullAddress: '', lat: '', lng: '', donorPhone: '', itemsSummary: '', blanketCount: 5 });
+  const [shelterForm, setShelterForm] = useState({ name: '', area: '', address: '', lat: '', lng: '', needed: 25, urgency: 'HIGH' });
+  const [locating, setLocating] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deliverTarget, setDeliverTarget] = useState({});
@@ -274,6 +276,43 @@ export default function App() {
     return () => clearInterval(id);
   }, [user?.email]);
 
+  const fillLiveLocation = (target) => {
+    if (!navigator.geolocation) {
+      return showToast('Geolocation is not supported by your browser.', 'error');
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        let areaText = 'Current Location';
+        let addressText = `GPS: ${lat}, ${lng}`;
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+          const geo = await res.json();
+          const a = geo.address || {};
+          const hood = a.suburb || a.neighbourhood || a.city_district || a.town || a.city || '';
+          const city = a.city || a.state_district || a.state || '';
+          areaText = [hood, city].filter(Boolean).join(', ') || 'Detected Location';
+          addressText = geo.display_name || addressText;
+        } catch {}
+
+        if (target === 'donor') {
+          setDonorForm(f => ({ ...f, area: areaText, fullAddress: addressText, lat, lng }));
+        } else {
+          setShelterForm(f => ({ ...f, area: areaText, address: addressText, lat, lng }));
+        }
+        setLocating(false);
+        showToast('Live GPS location detected!');
+      },
+      () => {
+        setLocating(false);
+        showToast('Location permission denied. Please enter address manually.', 'error');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
   const saveSettings = (next) => {
     setSettings(next);
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
@@ -326,8 +365,9 @@ export default function App() {
     let phoneDigits = donorForm.donorPhone.replace(/\D/g, '');
     if (phoneDigits.length === 12 && phoneDigits.startsWith('91')) phoneDigits = phoneDigits.slice(2);
     if (!/^[6-9]\d{9}$/.test(phoneDigits) || new Set(phoneDigits).size === 1) {
-      return showToast('Enter a valid 10-digit mobile number (starting with 6-9).', 'error');
+      return showToast('Enter a valid 10-digit Indian mobile number (starting with 6-9).', 'error');
     }
+
     let photoUrl = '';
     if (photoFile) {
       setUploadingPhoto(true);
@@ -360,7 +400,7 @@ export default function App() {
     });
     if (ok) {
       showToast(data.message);
-      setDonorForm({ area: settings.defaultArea || '', fullAddress: '', donorPhone: '', itemsSummary: '', blanketCount: 5 });
+      setDonorForm({ area: settings.defaultArea || '', fullAddress: '', lat: '', lng: '', donorPhone: '', itemsSummary: '', blanketCount: 5 });
       setPhotoFile(null);
       navigate({ tab: 'my-donations' });
       fetchData();
@@ -417,7 +457,7 @@ export default function App() {
     const { ok, data } = await postAction({ action: 'create_shelter', ...shelterForm });
     if (ok) {
       showToast(data.message);
-      setShelterForm({ name: '', area: '', address: '', needed: 25, urgency: 'HIGH' });
+      setShelterForm({ name: '', area: '', address: '', lat: '', lng: '', needed: 25, urgency: 'HIGH' });
       fetchData();
     } else showToast(data.error, 'error');
   };
@@ -577,7 +617,7 @@ export default function App() {
               </h1>
 
               <p className="text-slate-600 text-lg sm:text-xl max-w-2xl leading-relaxed">
-                Connect warm blanket donations with verified field volunteers and night shelters using Google Maps routing, private pickup addresses, and live shelter stock sync.
+                Connect warm blanket donations with verified field volunteers and night shelters using live GPS pickup pinning, Google Maps routing, and live shelter stock sync.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
@@ -592,8 +632,8 @@ export default function App() {
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                     <Navigation className="w-5 h-5" />
                   </div>
-                  <h3 className="text-sm font-bold text-slate-900">Maps & Contact</h3>
-                  <p className="text-xs text-slate-500 leading-relaxed">Full address, phone, and Google Maps route unlock only for the assigned volunteer.</p>
+                  <h3 className="text-sm font-bold text-slate-900">Live GPS & Maps</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">Exact address, phone, and Google Maps pin unlock only for the assigned volunteer.</p>
                 </div>
                 <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -756,7 +796,7 @@ export default function App() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">Donors List a Bundle</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Share pickup area, exact address, phone, and blanket count. Exact address and phone stay private until a volunteer accepts.
+                  Share pickup area, exact address (or Live GPS), phone, and blanket count. Exact address and phone stay private until claimed.
                 </p>
               </div>
 
@@ -767,7 +807,7 @@ export default function App() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">Volunteers Claim & Navigate</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Atomic locking assigns one volunteer, instantly unlocking exact address, 1-click Google Maps directions, and donor contact.
+                  Atomic locking assigns one volunteer, instantly unlocking exact address, 1-click Google Maps pin, and donor contact.
                 </p>
               </div>
 
@@ -798,7 +838,7 @@ export default function App() {
                 <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200">For Donors</span>
                 <h3 className="text-lg font-bold text-slate-900">Trackable Giving</h3>
                 <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
-                  <li>List blankets or winter jackets in under 30 seconds</li>
+                  <li>1-click Live GPS Location auto-fill</li>
                   <li>Exact address & phone stay hidden from strangers</li>
                   <li>Verify volunteer pickup using your 4-digit Handoff PIN</li>
                 </ul>
@@ -818,7 +858,7 @@ export default function App() {
                 <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">For Shelters</span>
                 <h3 className="text-lg font-bold text-slate-900">Live Stock Accuracy</h3>
                 <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
-                  <li>Register your Rain Basera with Maps location</li>
+                  <li>Register your Rain Basera with Live GPS pin</li>
                   <li>Update urgent requirements mid-drive anytime</li>
                   <li>Watch fulfilled counts increment automatically on delivery</li>
                 </ul>
@@ -836,7 +876,7 @@ export default function App() {
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
                 <h3 className="font-bold text-base text-slate-900">How do volunteers find my exact pickup address?</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Only the general neighborhood shows on the public board. As soon as one volunteer claims your bundle, your full address, phone, and Google Maps link unlock for them.
+                  Only the general neighborhood shows on the public board. As soon as one volunteer claims your bundle, your full address, GPS pin, phone, and Google Maps link unlock for them.
                 </p>
               </div>
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
@@ -906,8 +946,10 @@ export default function App() {
     tab === 'available' ? 'Open bundles ready to be claimed by a volunteer. Exact address, phone, and PIN unlock after claiming.' :
     tab === 'my-donations' ? 'Track your listed donations, view your private 4-digit Handoff PIN, or see who claimed your bundle.' :
     tab === 'my-claims' ? 'Pickups you claimed. Navigate with Google Maps, pick up from the donor, and deliver to a shelter.' :
-    tab === 'donate' ? 'Provide pickup address and phone (kept private until a volunteer accepts your bundle).' :
+    tab === 'donate' ? 'Enter pickup details or tap Live Location (GPS). Kept private until a volunteer accepts your bundle.' :
     'Monitor registered night shelters, open directions in Google Maps, and update winter blanket needs.';
+
+  const contributionTab = myDonations.length === 0 && myClaims.length > 0 ? 'my-claims' : 'my-donations';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
@@ -1081,21 +1123,22 @@ export default function App() {
 
             {/* Clickable Stats Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <button onClick={() => navigate({ tab: 'available' })} className="text-left p-5 rounded-2xl bg-white border border-slate-200 hover:border-sky-300 hover:shadow-md shadow-sm flex items-center justify-between transition cursor-pointer">
+              <button onClick={() => navigate({ tab: 'available' })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${tab === 'available' ? 'border-sky-400 ring-1 ring-sky-200' : 'border-slate-200 hover:border-sky-300 hover:shadow-md'}`}>
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Open Pickups</p>
                   <p className="text-3xl font-extrabold text-sky-600 mt-1">{availablePickups.length}</p>
                 </div>
                 <div className="p-3 rounded-xl bg-sky-50 text-sky-600"><Truck className="w-6 h-6" /></div>
               </button>
-              <button onClick={() => navigate({ tab: 'my-donations' })} className="text-left p-5 rounded-2xl bg-white border border-slate-200 hover:border-emerald-300 hover:shadow-md shadow-sm flex items-center justify-between transition cursor-pointer">
+              <button onClick={() => navigate({ tab: contributionTab })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${(tab === 'my-donations' || tab === 'my-claims') ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-slate-200 hover:border-emerald-300 hover:shadow-md'}`}>
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-400">My Contributions</p>
                   <p className="text-3xl font-extrabold text-emerald-600 mt-1">{myDonations.length + myClaims.length}</p>
+                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">{myDonations.length} Donated | {myClaims.length} Claimed</p>
                 </div>
                 <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600"><PackageCheck className="w-6 h-6" /></div>
               </button>
-              <button onClick={() => navigate({ tab: 'shelters' })} className="text-left p-5 rounded-2xl bg-white border border-slate-200 hover:border-amber-300 hover:shadow-md shadow-sm flex items-center justify-between transition cursor-pointer">
+              <button onClick={() => navigate({ tab: 'shelters' })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${tab === 'shelters' ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200 hover:border-amber-300 hover:shadow-md'}`}>
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Shelter Shortfall</p>
                   <p className="text-3xl font-extrabold text-amber-600 mt-1">{totalGap} <span className="text-xs font-medium text-slate-400">units</span></p>
@@ -1133,14 +1176,33 @@ export default function App() {
 
             {(tab === 'available' || tab === 'my-donations' || tab === 'my-claims') && (
               <div className="space-y-5">
-                <div className="relative max-w-md">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                  <input
-                    placeholder="Filter by neighborhood or item..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-slate-200 text-sm focus:border-sky-500 outline-none shadow-sm"
-                  />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {(tab === 'my-donations' || tab === 'my-claims') && (
+                    <div className="inline-flex p-1 rounded-xl bg-white border border-slate-200 shadow-sm">
+                      <button
+                        onClick={() => navigate({ tab: 'my-donations' })}
+                        className={`px-4 py-2 rounded-lg text-xs font-bold transition ${tab === 'my-donations' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                      >
+                        My Donations ({myDonations.length})
+                      </button>
+                      <button
+                        onClick={() => navigate({ tab: 'my-claims' })}
+                        className={`px-4 py-2 rounded-lg text-xs font-bold transition ${tab === 'my-claims' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                      >
+                        My Deliveries ({myClaims.length})
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="relative flex-1 min-w-[220px] max-w-md">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                    <input
+                      placeholder="Filter by neighborhood or item..."
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-slate-200 text-sm focus:border-sky-500 outline-none shadow-sm"
+                    />
+                  </div>
                 </div>
 
                 {filteredList.length === 0 ? (
@@ -1219,7 +1281,6 @@ export default function App() {
                             {(p.isOwner || p.isClaimer) && <> | Donor: <span className="font-semibold text-slate-700">{p.donorName}</span></>}
                           </p>
 
-                          {/* Private Address, Google Maps, Phone & PIN (Shown ONLY to Owner or Assigned Volunteer!) */}
                           {(p.isOwner || p.isClaimer) && (
                             <div className="mt-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
                               {p.fullAddress && (
@@ -1228,7 +1289,7 @@ export default function App() {
                                     <strong className="text-slate-900">Pickup Address:</strong> {p.fullAddress}
                                   </p>
                                   <a
-                                    href={mapsUrl(`${p.fullAddress}, ${p.area}`)}
+                                    href={mapsUrl(`${p.fullAddress}, ${p.area}`, p.lat, p.lng)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold"
@@ -1308,12 +1369,28 @@ export default function App() {
 
             {tab === 'donate' && (
               <form onSubmit={handleCreatePickup} className="max-w-xl p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-sky-600">New Donation</span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={locating}
+                    onClick={() => fillLiveLocation('donor')}
+                    className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  >
+                    <LocateFixed className={`w-4 h-4 ${locating ? 'animate-spin' : ''}`} />
+                    {locating ? 'Detecting GPS...' : 'Use Live Location (GPS)'}
+                  </button>
                   <button type="button" onClick={() => navigate({ tab: 'available' })} className="text-sm font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
                     <ArrowLeft className="w-4 h-4" /> Back
                   </button>
                 </div>
+
+                {donorForm.lat && (
+                  <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center justify-between">
+                    <span>GPS Pin Attached ({donorForm.lat}, {donorForm.lng})</span>
+                    <a href={mapsUrl('', donorForm.lat, donorForm.lng)} target="_blank" rel="noopener noreferrer" className="underline">Verify on Maps</a>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="text-sm font-semibold text-slate-700">Area / Neighborhood (Public)</label>
@@ -1321,7 +1398,7 @@ export default function App() {
                   </div>
                   <div>
                     <label className="text-sm font-semibold text-slate-700">Contact Phone (Private)</label>
-                    <input type="tel" required placeholder="10-digit mobile (e.g., 9811234567)" maxLength={14} value={donorForm.donorPhone} onChange={e => setDonorForm({ ...donorForm, donorPhone: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                    <input type="tel" maxLength={14} required placeholder="10-digit mobile (e.g., 9811234567)" value={donorForm.donorPhone} onChange={e => setDonorForm({ ...donorForm, donorPhone: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
                   </div>
                 </div>
                 <div>
@@ -1335,7 +1412,7 @@ export default function App() {
                   </div>
                   <div>
                     <label className="text-sm font-semibold text-slate-700">Unit Count</label>
-                    <input type="number" min="1" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                    <input type="number" min="1" max="1000" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
                   </div>
                 </div>
                 <div>
@@ -1357,26 +1434,40 @@ export default function App() {
 
             {tab === 'shelters' && (
               <div className="space-y-6">
-                <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-6 gap-4 items-end">
-                  <div className="sm:col-span-2">
-                    <label className="text-xs font-semibold text-slate-700">Shelter Name</label>
-                    <input required placeholder="e.g., Yamuna Bazar Night Shelter" value={shelterForm.name} onChange={e => setShelterForm({ ...shelterForm, name: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Register Night Shelter</span>
+                    <button
+                      type="button"
+                      disabled={locating}
+                      onClick={() => fillLiveLocation('shelter')}
+                      className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <LocateFixed className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} />
+                      {locating ? 'Detecting GPS...' : 'Use Live GPS Location'}
+                    </button>
                   </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700">Area / Zone</label>
-                    <input required placeholder="e.g., North Delhi" value={shelterForm.area} onChange={e => setShelterForm({ ...shelterForm, area: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 items-end">
+                    <div className="sm:col-span-2">
+                      <label className="text-xs font-semibold text-slate-700">Shelter Name</label>
+                      <input required placeholder="e.g., Yamuna Bazar Night Shelter" value={shelterForm.name} onChange={e => setShelterForm({ ...shelterForm, name: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700">Area / Zone</label>
+                      <input required placeholder="e.g., North Delhi" value={shelterForm.area} onChange={e => setShelterForm({ ...shelterForm, area: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700">Full Address</label>
+                      <input placeholder="e.g., Ring Road Gate 1" value={shelterForm.address} onChange={e => setShelterForm({ ...shelterForm, address: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700">Units Needed</label>
+                      <input type="number" min="1" max="5000" required value={shelterForm.needed} onChange={e => setShelterForm({ ...shelterForm, needed: Number(e.target.value) })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                    </div>
+                    <button type="submit" className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm">
+                      + Add Shelter
+                    </button>
                   </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700">Full Address</label>
-                    <input placeholder="e.g., Ring Road Gate 1" value={shelterForm.address} onChange={e => setShelterForm({ ...shelterForm, address: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700">Units Needed</label>
-                    <input type="number" min="1" required value={shelterForm.needed} onChange={e => setShelterForm({ ...shelterForm, needed: Number(e.target.value) })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
-                  </div>
-                  <button type="submit" className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm">
-                    + Add Shelter
-                  </button>
                 </form>
 
                 {sortedShelters.length === 0 ? (
@@ -1407,7 +1498,7 @@ export default function App() {
                           </div>
                           <div className="flex gap-2">
                             <a
-                              href={mapsUrl(`${s.name}, ${s.address || ''} ${s.area}`)}
+                              href={mapsUrl(`${s.name}, ${s.address || ''} ${s.area}`, s.lat, s.lng)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="py-2.5 px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
@@ -1507,4 +1598,3 @@ export default function App() {
     </div>
   );
 }
-
