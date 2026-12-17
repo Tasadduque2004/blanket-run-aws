@@ -4,7 +4,8 @@ import {
   LogOut, Zap, PlusCircle, CheckCircle2, AlertTriangle, RefreshCw, X,
   Search, Download, ShieldCheck, MapPin, Clock,
   HelpCircle, Info, Lock, Camera, KeyRound, MoreVertical, Settings, Trash2, Copy,
-  Eye, EyeOff, ArrowLeft, MailCheck, ArrowRight, Building2, Gift, ClipboardCheck
+  Eye, EyeOff, ArrowLeft, MailCheck, ArrowRight, Building2, Gift, ClipboardCheck,
+  Menu, PanelLeftClose
 } from 'lucide-react';
 import {
   auth, googleProvider, isFirebaseConfigured,
@@ -62,7 +63,7 @@ function InfoModal({ infoPage, onClose }) {
             <div className="p-5 rounded-2xl bg-amber-50 border border-amber-100 space-y-2">
               <span className="text-xs font-bold text-amber-700 uppercase">Step 02</span>
               <h3 className="font-bold text-slate-900 text-base">Claim Safely</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Only one volunteer can claim an available pickup, preventing duplicate calls to donors.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Only one volunteer can claim an available pickup, and donors cannot claim their own listings.</p>
             </div>
             <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-100 space-y-2">
               <span className="text-xs font-bold text-emerald-700 uppercase">Step 03</span>
@@ -126,6 +127,7 @@ export default function App() {
   const [showPass, setShowPass] = useState(false);
 
   const [tab, setTab] = useState('available');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickups, setPickups] = useState([]);
   const [shelters, setShelters] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -143,9 +145,9 @@ export default function App() {
 
   const [settings, setSettings] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || { defaultArea: '', offlineCache: true };
+      return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || { defaultArea: '', offlineCache: true, roleMode: 'ALL' };
     } catch {
-      return { defaultArea: '', offlineCache: true };
+      return { defaultArea: '', offlineCache: true, roleMode: 'ALL' };
     }
   });
 
@@ -264,6 +266,11 @@ export default function App() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
     if (next.defaultArea && !donorForm.area) {
       setDonorForm(f => ({ ...f, area: next.defaultArea }));
+    }
+    if (next.roleMode === 'DONOR' && (tab === 'available' || tab === 'my-claims')) {
+      navigate({ tab: 'my-donations' });
+    } else if (next.roleMode === 'VOLUNTEER' && tab === 'my-donations') {
+      navigate({ tab: 'available' });
     }
     showToast('Settings saved');
   };
@@ -476,7 +483,6 @@ export default function App() {
     showToast('Signed out');
   };
 
-  // Strict Role-Based Lists (Zero leaking of other users' private donations/PINs!)
   const availablePickups = pickups.filter(p => p.status === 'AVAILABLE');
   const myDonations = pickups.filter(p => p.isOwner);
   const myClaims = pickups.filter(p => p.isClaimer);
@@ -863,14 +869,14 @@ export default function App() {
     );
   }
 
-  // ==================== MODERN LEFT-SIDEBAR SAAS WORKSPACE ====================
-  const navItems = [
-    { id: 'available', label: 'Available Pickups', icon: Truck, badge: availablePickups.length },
-    { id: 'my-donations', label: 'My Donations', icon: Gift, badge: myDonations.length },
-    { id: 'my-claims', label: 'My Deliveries', icon: ClipboardCheck, badge: myClaims.length },
-    { id: 'donate', label: 'Post Donation', icon: PlusCircle, accent: true },
-    { id: 'shelters', label: 'Night Shelters', icon: Building2, badge: shelters.length }
+  // ==================== COLLAPSIBLE SIDEBAR SAAS WORKSPACE ====================
+  const allNavItems = [
+    { id: 'available', label: 'Available Pickups', icon: Truck, badge: availablePickups.length, roles: ['ALL', 'VOLUNTEER'] },
+    { id: 'my-donations', label: 'My Donations', icon: Gift, badge: myDonations.length, roles: ['ALL', 'DONOR'] },
+    { id: 'my-claims', label: 'My Deliveries', icon: ClipboardCheck, badge: myClaims.length, roles: ['ALL', 'VOLUNTEER'] },
+    { id: 'shelters', label: 'Night Shelters', icon: Building2, badge: shelters.length, roles: ['ALL', 'VOLUNTEER', 'SHELTER'] }
   ];
+  const navItems = allNavItems.filter(item => item.roles.includes(settings.roleMode || 'ALL'));
 
   const pageTitle =
     tab === 'available' ? 'Available Pickups' :
@@ -886,7 +892,7 @@ export default function App() {
     'Monitor registered night shelter shortfalls and update urgent winter needs.';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
       <InfoModal infoPage={infoPage} onClose={closeOverlay} />
 
       {toast && (
@@ -898,439 +904,467 @@ export default function App() {
         </div>
       )}
 
-      {/* Left Sidebar (Desktop) + Top Mobile Header */}
-      <aside className="lg:w-72 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between lg:sticky lg:top-0 lg:h-screen shrink-0 z-30">
-        <div>
-          {/* Brand Row */}
-          <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-200">
-                <Snowflake className="w-5 h-5" />
+      {/* Backdrop when sidebar open on mobile */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px] z-40 lg:hidden"
+        />
+      )}
+
+      {/* Hideable / Collapsible Left Sidebar */}
+      {sidebarOpen && (
+        <aside className="fixed lg:sticky top-0 left-0 h-screen w-72 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 z-50 shadow-2xl lg:shadow-none">
+          <div>
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm">
+                  <Snowflake className="w-5 h-5" />
+                </div>
+                <div>
+                  <h1 className="font-extrabold text-base tracking-tight text-slate-900">BlanketRun</h1>
+                  <p className="text-[11px] font-medium text-emerald-600">
+                    {offlineBackupMode ? 'Offline Backup' : `Synced ${lastSynced || 'Now'}`}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="font-extrabold text-lg tracking-tight text-slate-900">BlanketRun</h1>
-                <p className="text-[11px] font-medium text-emerald-600">
-                  {offlineBackupMode ? 'Offline Backup' : `Synced ${lastSynced || 'Now'}`}
-                </p>
-              </div>
+              <button
+                onClick={() => setSidebarOpen(false)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                title="Hide Sidebar"
+              >
+                <PanelLeftClose className="w-5 h-5" />
+              </button>
             </div>
 
-            {/* Mobile 3-dot button */}
-            <button
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50"
-            >
-              <MoreVertical className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Navigation Links */}
-          <nav className="p-3 lg:p-4 flex lg:flex-col gap-1.5 overflow-x-auto">
-            {navItems.map(item => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => navigate({ tab: item.id })}
-                  className={`shrink-0 lg:w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition ${
-                    active
-                      ? 'bg-sky-50 text-sky-700 border border-sky-200/80 shadow-sm'
-                      : item.accent
-                        ? 'text-indigo-700 hover:bg-indigo-50/70'
+            <nav className="p-4 space-y-1.5">
+              {navItems.map(item => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      navigate({ tab: item.id });
+                      if (window.innerWidth < 1024) setSidebarOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition ${
+                      active
+                        ? 'bg-sky-50 text-sky-700 border border-sky-200/80 shadow-sm'
                         : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Icon className={`w-4 h-4 ${active ? 'text-sky-600' : item.accent ? 'text-indigo-600' : 'text-slate-400'}`} />
-                    {item.label}
-                  </span>
-                  {item.badge !== undefined && (
-                    <span className={`ml-2 text-xs px-2 py-0.5 rounded-full font-bold ${
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className={`w-4 h-4 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
+                      {item.label}
+                    </span>
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
                       active ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600'
                     }`}>
                       {item.badge}
                     </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-        {/* Bottom Profile + 3-Dot Menu */}
-        <div className={`p-4 border-t border-slate-100 relative ${menuOpen ? 'block' : 'hidden lg:block'}`}>
-          <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
-            <div className="min-w-0">
+          <div className="p-4 border-t border-slate-100">
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
               <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
               <p className="text-xs text-slate-500 truncate">{user.email}</p>
             </div>
-            <button
-              onClick={() => setMenuOpen(!menuOpen)}
-              className="p-2 rounded-xl hover:bg-white text-slate-600 border border-transparent hover:border-slate-200 transition shrink-0"
-              title="Settings & Menu"
-            >
-              <MoreVertical className="w-4 h-4" />
-            </button>
           </div>
+        </aside>
+      )}
 
-          {menuOpen && (
-            <div className="absolute bottom-20 left-4 right-4 rounded-2xl bg-white border border-slate-200 shadow-2xl py-2 z-50 text-sm font-medium text-slate-700">
-              <button
-                onClick={() => { setMenuOpen(false); navigate({ showSettings: true }); }}
-                className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
-              >
-                <Settings className="w-4 h-4 text-slate-500" /> Settings & Backup
-              </button>
-              <button
-                onClick={() => { setMenuOpen(false); navigate({ infoPage: 'how' }); }}
-                className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
-              >
-                <HelpCircle className="w-4 h-4 text-sky-600" /> How It Works
-              </button>
-              <button
-                onClick={() => { setMenuOpen(false); navigate({ infoPage: 'privacy' }); }}
-                className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
-              >
-                <Lock className="w-4 h-4 text-slate-500" /> Privacy Policy
-              </button>
-              <div className="my-1 border-t border-slate-100" />
-              <button
-                onClick={handleLogout}
-                className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-3"
-              >
-                <LogOut className="w-4 h-4" /> Sign Out
-              </button>
-            </div>
-          )}
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
+      {/* Main Content Wrapper */}
       <div className="flex-1 flex flex-col justify-between min-w-0">
-        <main className="max-w-6xl w-full mx-auto px-5 sm:px-10 py-8 space-y-8">
-          {/* Page Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-6">
+        <div>
+          {/* Clean Top Bar (Always accessible, no duplicated sidebar buttons) */}
+          <header className="bg-white/90 backdrop-blur-xl border-b border-slate-200 sticky top-0 z-30">
+            <div className="max-w-6xl mx-auto px-5 sm:px-10 py-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setSidebarOpen(!sidebarOpen)}
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                  title={sidebarOpen ? 'Hide Sidebar' : 'Show Navigation Sidebar'}
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+                {!sidebarOpen && (
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-1.5 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white">
+                      <Snowflake className="w-4 h-4" />
+                    </div>
+                    <span className="font-extrabold text-base text-slate-900">BlanketRun</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 relative">
+                <button
+                  onClick={() => fetchData()}
+                  className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 shadow-sm transition"
+                >
+                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-sky-600' : ''}`} />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
+
+                {tab !== 'donate' && (
+                  <button
+                    onClick={() => navigate({ tab: 'donate' })}
+                    className="flex items-center gap-1.5 text-xs sm:text-sm font-bold px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition"
+                  >
+                    <PlusCircle className="w-4 h-4" /> Post Donation
+                  </button>
+                )}
+
+                <button
+                  onClick={() => setMenuOpen(!menuOpen)}
+                  className="p-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 shadow-sm transition"
+                  title="Settings & Menu"
+                >
+                  <MoreVertical className="w-5 h-5" />
+                </button>
+
+                {menuOpen && (
+                  <div className="absolute right-0 top-12 w-56 rounded-2xl bg-white border border-slate-200 shadow-2xl py-2 z-50 text-sm font-medium text-slate-700">
+                    <div className="px-4 py-2 border-b border-slate-100">
+                      <p className="font-bold text-slate-900 truncate">{user.name}</p>
+                      <p className="text-xs text-slate-400 truncate">{user.email}</p>
+                    </div>
+                    <button
+                      onClick={() => { setMenuOpen(false); navigate({ showSettings: true }); }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
+                    >
+                      <Settings className="w-4 h-4 text-slate-500" /> Settings & Roles
+                    </button>
+                    <button
+                      onClick={() => { setMenuOpen(false); navigate({ infoPage: 'how' }); }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
+                    >
+                      <HelpCircle className="w-4 h-4 text-sky-600" /> How It Works
+                    </button>
+                    <div className="my-1 border-t border-slate-100" />
+                    <button
+                      onClick={handleLogout}
+                      className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-3"
+                    >
+                      <LogOut className="w-4 h-4" /> Sign Out
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
+          <main className="max-w-6xl w-full mx-auto px-5 sm:px-10 py-8 space-y-8">
             <div>
               <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">{pageTitle}</h2>
               <p className="text-sm text-slate-500 mt-1">{pageDesc}</p>
             </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <button
-                onClick={() => fetchData()}
-                className="flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 shadow-sm transition"
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-sky-600' : ''}`} /> Refresh
-              </button>
-              {tab !== 'donate' && (
-                <button
-                  onClick={() => navigate({ tab: 'donate' })}
-                  className="flex items-center gap-2 text-sm font-bold px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition"
-                >
-                  <PlusCircle className="w-4 h-4" /> Donate
-                </button>
-              )}
-            </div>
-          </div>
 
-          {/* Sleek Stats Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Open Pickups</p>
-                <p className="text-3xl font-extrabold text-sky-600 mt-1">{availablePickups.length}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-sky-50 text-sky-600"><Truck className="w-6 h-6" /></div>
-            </div>
-            <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">My Contributions</p>
-                <p className="text-3xl font-extrabold text-emerald-600 mt-1">{myDonations.length + myClaims.length}</p>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600"><PackageCheck className="w-6 h-6" /></div>
-            </div>
-            <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Shelter Shortfall</p>
-                <p className="text-3xl font-extrabold text-amber-600 mt-1">{totalGap} <span className="text-xs font-medium text-slate-400">units</span></p>
-              </div>
-              <div className="p-3 rounded-xl bg-amber-50 text-amber-600"><ShieldAlert className="w-6 h-6" /></div>
-            </div>
-          </div>
-
-          {raceResult && (
-            <div className="p-5 rounded-2xl bg-indigo-50 border border-indigo-200 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-indigo-600" /> Simultaneous Claim Test (#{raceResult.pickupId})
-                </h3>
-                <button onClick={() => setRaceResult(null)} className="text-indigo-500 hover:text-indigo-800"><X className="w-5 h-5" /></button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                <div className={`p-4 rounded-xl border ${raceResult.alpha.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-                  <div className="flex justify-between font-bold">
-                    <span>Volunteer Request A</span>
-                    <span>HTTP {raceResult.alpha.status} ({raceResult.alpha.ms}ms)</span>
-                  </div>
-                  <p className="mt-1 text-xs">{raceResult.alpha.msg}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Open Pickups</p>
+                  <p className="text-3xl font-extrabold text-sky-600 mt-1">{availablePickups.length}</p>
                 </div>
-                <div className={`p-4 rounded-xl border ${raceResult.beta.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-                  <div className="flex justify-between font-bold">
-                    <span>Volunteer Request B</span>
-                    <span>HTTP {raceResult.beta.status} ({raceResult.beta.ms}ms)</span>
-                  </div>
-                  <p className="mt-1 text-xs">{raceResult.beta.msg}</p>
+                <div className="p-3 rounded-xl bg-sky-50 text-sky-600"><Truck className="w-6 h-6" /></div>
+              </div>
+              <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">My Contributions</p>
+                  <p className="text-3xl font-extrabold text-emerald-600 mt-1">{myDonations.length + myClaims.length}</p>
                 </div>
+                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600"><PackageCheck className="w-6 h-6" /></div>
+              </div>
+              <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Shelter Shortfall</p>
+                  <p className="text-3xl font-extrabold text-amber-600 mt-1">{totalGap} <span className="text-xs font-medium text-slate-400">units</span></p>
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50 text-amber-600"><ShieldAlert className="w-6 h-6" /></div>
               </div>
             </div>
-          )}
 
-          {/* LIST VIEWS: AVAILABLE / MY DONATIONS / MY DELIVERIES */}
-          {(tab === 'available' || tab === 'my-donations' || tab === 'my-claims') && (
-            <div className="space-y-5">
-              <div className="relative max-w-md">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                <input
-                  placeholder="Filter by neighborhood or item..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-slate-200 text-sm focus:border-sky-500 outline-none shadow-sm"
-                />
-              </div>
-
-              {filteredList.length === 0 ? (
-                <div className="p-14 text-center rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
-                  <div className="w-14 h-14 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
-                    <PackageCheck className="w-7 h-7" />
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-900">
-                    {tab === 'available' ? 'No open pickups right now' : tab === 'my-donations' ? 'You have not posted any donations yet' : 'You have not claimed any deliveries yet'}
+            {raceResult && (
+              <div className="p-5 rounded-2xl bg-indigo-50 border border-indigo-200 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-indigo-600" /> Simultaneous Claim Test (#{raceResult.pickupId})
                   </h3>
-                  <p className="text-sm text-slate-500 max-w-md mx-auto">
-                    {tab === 'my-claims'
-                      ? 'Browse Available Pickups to claim a bundle and deliver it to a night shelter.'
-                      : 'Post a warm blanket donation bundle in your area to get started.'}
-                  </p>
-                  <button
-                    onClick={() => navigate({ tab: tab === 'my-claims' ? 'available' : 'donate' })}
-                    className="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm transition"
-                  >
-                    {tab === 'my-claims' ? 'Browse Available Pickups' : '+ Post a Donation'}
-                  </button>
+                  <button onClick={() => setRaceResult(null)} className="text-indigo-500 hover:text-indigo-800"><X className="w-5 h-5" /></button>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {filteredList.map(p => (
-                    <div key={p.pickupId} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-5 relative">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                            <MapPin className="w-4 h-4 text-sky-600" /> {p.area} <span className="text-slate-300">|</span> {timeAgo(p.createdAt)}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                              p.status === 'AVAILABLE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                              p.status === 'CLAIMED' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                              'bg-sky-50 text-sky-700 border border-sky-200'
-                            }`}>{p.status}</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                  <div className={`p-4 rounded-xl border ${raceResult.alpha.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+                    <div className="flex justify-between font-bold">
+                      <span>Volunteer Request A</span>
+                      <span>HTTP {raceResult.alpha.status} ({raceResult.alpha.ms}ms)</span>
+                    </div>
+                    <p className="mt-1 text-xs">{raceResult.alpha.msg}</p>
+                  </div>
+                  <div className={`p-4 rounded-xl border ${raceResult.beta.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+                    <div className="flex justify-between font-bold">
+                      <span>Volunteer Request B</span>
+                      <span>HTTP {raceResult.beta.status} ({raceResult.beta.ms}ms)</span>
+                    </div>
+                    <p className="mt-1 text-xs">{raceResult.beta.msg}</p>
+                  </div>
+                </div>
+              </div>
+            )}
 
-                            <button
-                              onClick={() => setCardMenuId(cardMenuId === p.pickupId ? null : p.pickupId)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                            >
-                              <MoreVertical className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
+            {(tab === 'available' || tab === 'my-donations' || tab === 'my-claims') && (
+              <div className="space-y-5">
+                <div className="relative max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <input
+                    placeholder="Filter by neighborhood or item..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-slate-200 text-sm focus:border-sky-500 outline-none shadow-sm"
+                  />
+                </div>
 
-                        {cardMenuId === p.pickupId && (
-                          <div className="absolute right-5 top-14 w-52 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-20 text-xs font-semibold text-slate-700">
-                            {p.status === 'AVAILABLE' && (
-                              <button onClick={() => simulateRaceCondition(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 text-indigo-700">
-                                <Zap className="w-4 h-4" /> Test Concurrency Lock
-                              </button>
-                            )}
-                            <button
-                              onClick={() => { navigator.clipboard.writeText(p.pickupId); setCardMenuId(null); showToast('Pickup ID copied'); }}
-                              className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2"
-                            >
-                              <Copy className="w-4 h-4 text-slate-400" /> Copy ID (#{p.pickupId})
-                            </button>
-                            {p.isOwner && (
-                              <button onClick={() => handleDeletePickup(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-2">
-                                <Trash2 className="w-4 h-4" /> Delete My Listing
-                              </button>
-                            )}
-                          </div>
-                        )}
+                {filteredList.length === 0 ? (
+                  <div className="p-14 text-center rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+                      <PackageCheck className="w-7 h-7" />
+                    </div>
+                    <h3 className="text-lg font-bold text-slate-900">
+                      {tab === 'available' ? 'No open pickups right now' : tab === 'my-donations' ? 'You have not posted any donations yet' : 'You have not claimed any deliveries yet'}
+                    </h3>
+                    <p className="text-sm text-slate-500 max-w-md mx-auto">
+                      {tab === 'my-claims'
+                        ? 'Browse Available Pickups to claim a bundle and deliver it to a night shelter.'
+                        : 'Post a warm blanket donation bundle in your area to get started.'}
+                    </p>
+                    <button
+                      onClick={() => navigate({ tab: tab === 'my-claims' ? 'available' : 'donate' })}
+                      className="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm transition"
+                    >
+                      {tab === 'my-claims' ? 'Browse Available Pickups' : '+ Post a Donation'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {filteredList.map(p => (
+                      <div key={p.pickupId} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-5 relative">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                              <MapPin className="w-4 h-4 text-sky-600" /> {p.area} <span className="text-slate-300">|</span> {timeAgo(p.createdAt)}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                                p.status === 'AVAILABLE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                                p.status === 'CLAIMED' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                                'bg-sky-50 text-sky-700 border border-sky-200'
+                              }`}>{p.status}</span>
 
-                        {p.photoUrl && (
-                          <img src={p.photoUrl} alt="Bundle Proof" className="w-full h-44 object-cover rounded-2xl mt-4 border border-slate-100" />
-                        )}
-
-                        <h3 className="text-lg font-bold text-slate-900 mt-4">{p.itemsSummary}</h3>
-                        <p className="text-sm text-slate-500 mt-1">
-                          Quantity: <strong className="text-slate-900">{p.blanketCount} units</strong>
-                          {(p.isOwner || p.isClaimer) && <> | Donor: <span className="font-semibold text-slate-700">{p.donorName}</span></>}
-                        </p>
-
-                        {/* Private details only shown to Owner or Claimer */}
-                        {(p.isOwner || p.isClaimer) && (
-                          <div className="flex flex-wrap gap-2 mt-3">
-                            {p.handoffPin && (
-                              <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 border border-slate-200">
-                                <KeyRound className="w-3.5 h-3.5 text-sky-600" /> Private PIN: {p.handoffPin}
-                              </span>
-                            )}
-                            {p.claimedBy && (
-                              <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                                Volunteer: {p.claimedBy}
-                              </span>
-                            )}
-                            {p.targetShelter && (
-                              <span className="text-xs font-semibold text-sky-800 bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
-                                Delivered to: {p.targetShelter}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {p.status === 'AVAILABLE' && !p.isOwner && (
-                        <button onClick={() => handleClaim(p.pickupId)} className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-sm transition">
-                          Claim Pickup
-                        </button>
-                      )}
-
-                      {p.status === 'AVAILABLE' && p.isOwner && (
-                        <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-500 text-center">
-                          Waiting for a volunteer to claim your bundle
-                        </div>
-                      )}
-
-                      {p.status === 'CLAIMED' && p.isClaimer && (
-                        <div className="flex gap-2.5 items-center pt-1">
-                          {shelters.length === 0 ? (
-                            <button onClick={() => navigate({ tab: 'shelters' })} className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-sm font-semibold">
-                              + Register a Shelter First to Deliver
-                            </button>
-                          ) : (
-                            <>
-                              <select
-                                className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 font-medium"
-                                value={deliverTarget[p.pickupId] || topPriorityShelterId || ''}
-                                onChange={(e) => setDeliverTarget({ ...deliverTarget, [p.pickupId]: e.target.value })}
+                              <button
+                                onClick={() => setCardMenuId(cardMenuId === p.pickupId ? null : p.pickupId)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                               >
-                                {sortedShelters.map((s, idx) => (
-                                  <option key={s.shelterId} value={s.shelterId}>
-                                    {idx === 0 ? '[PRIORITY] ' : ''}{s.name} (Gap: {Math.max(0, s.needed - s.fulfilled)})
-                                  </option>
-                                ))}
-                              </select>
-                              <button onClick={() => handleDeliver(p.pickupId)} className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm">
-                                Deliver
+                                <MoreVertical className="w-4 h-4" />
                               </button>
-                            </>
+                            </div>
+                          </div>
+
+                          {cardMenuId === p.pickupId && (
+                            <div className="absolute right-5 top-14 w-52 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-20 text-xs font-semibold text-slate-700">
+                              {p.status === 'AVAILABLE' && !p.isOwner && (
+                                <button onClick={() => simulateRaceCondition(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 text-indigo-700">
+                                  <Zap className="w-4 h-4" /> Test Concurrency Lock
+                                </button>
+                              )}
+                              <button
+                                onClick={() => { navigator.clipboard.writeText(p.pickupId); setCardMenuId(null); showToast('Pickup ID copied'); }}
+                                className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2"
+                              >
+                                <Copy className="w-4 h-4 text-slate-400" /> Copy ID (#{p.pickupId})
+                              </button>
+                              {p.isOwner && (
+                                <button onClick={() => handleDeletePickup(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-2">
+                                  <Trash2 className="w-4 h-4" /> Delete My Listing
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {p.photoUrl && (
+                            <img src={p.photoUrl} alt="Bundle Proof" className="w-full h-44 object-cover rounded-2xl mt-4 border border-slate-100" />
+                          )}
+
+                          <h3 className="text-lg font-bold text-slate-900 mt-4">{p.itemsSummary}</h3>
+                          <p className="text-sm text-slate-500 mt-1">
+                            Quantity: <strong className="text-slate-900">{p.blanketCount} units</strong>
+                            {(p.isOwner || p.isClaimer) && <> | Donor: <span className="font-semibold text-slate-700">{p.donorName}</span></>}
+                          </p>
+
+                          {(p.isOwner || p.isClaimer) && (
+                            <div className="flex flex-wrap gap-2 mt-3">
+                              {p.handoffPin && (
+                                <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 border border-slate-200">
+                                  <KeyRound className="w-3.5 h-3.5 text-sky-600" /> Private PIN: {p.handoffPin}
+                                </span>
+                              )}
+                              {p.claimedBy && (
+                                <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                                  Volunteer: {p.claimedBy}
+                                </span>
+                              )}
+                              {p.targetShelter && (
+                                <span className="text-xs font-semibold text-sky-800 bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
+                                  Delivered to: {p.targetShelter}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
 
-          {/* POST DONATION */}
-          {tab === 'donate' && (
-            <form onSubmit={handleCreatePickup} className="max-w-xl p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
-              <div>
-                <label className="text-sm font-semibold text-slate-700">Pickup Area / Public Landmark</label>
-                <input required placeholder="e.g., Rohini Sector 7, Metro Gate 2" value={donorForm.area} onChange={e => setDonorForm({ ...donorForm, area: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-              </div>
-              <div>
-                <label className="text-sm font-semibold text-slate-700">Items Description</label>
-                <input required placeholder="e.g., 10 Heavy Woollen Blankets" value={donorForm.itemsSummary} onChange={e => setDonorForm({ ...donorForm, itemsSummary: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-              </div>
-              <div>
-                <label className="text-sm font-semibold text-slate-700">Total Unit Count</label>
-                <input type="number" min="1" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-              </div>
-              <div>
-                <label className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-                  <Camera className="w-4 h-4 text-sky-600" /> Bundle Photo (Optional)
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={e => setPhotoFile(e.target.files?.[0] || null)}
-                  className="w-full mt-1.5 text-sm text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
-                />
-              </div>
-              <button disabled={uploadingPhoto} type="submit" className="w-full py-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md">
-                <PlusCircle className="w-5 h-5" /> {uploadingPhoto ? 'Uploading Photo...' : 'Publish Donation Bundle'}
-              </button>
-            </form>
-          )}
+                        {p.status === 'AVAILABLE' && !p.isOwner && (
+                          <button onClick={() => handleClaim(p.pickupId)} className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-sm transition">
+                            Claim Pickup
+                          </button>
+                        )}
 
-          {/* NIGHT SHELTERS */}
-          {tab === 'shelters' && (
-            <div className="space-y-6">
-              <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-4 items-end">
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-semibold text-slate-700">Shelter Name</label>
-                  <input required placeholder="e.g., Yamuna Bazar Night Shelter" value={shelterForm.name} onChange={e => setShelterForm({ ...shelterForm, name: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                        {p.status === 'AVAILABLE' && p.isOwner && (
+                          <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-500 text-center">
+                            Waiting for a volunteer to claim your bundle
+                          </div>
+                        )}
+
+                        {p.status === 'CLAIMED' && p.isClaimer && (
+                          <div className="flex gap-2.5 items-center pt-1">
+                            {shelters.length === 0 ? (
+                              <button onClick={() => navigate({ tab: 'shelters' })} className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-sm font-semibold">
+                                + Register a Shelter First to Deliver
+                              </button>
+                            ) : (
+                              <>
+                                <select
+                                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 font-medium"
+                                  value={deliverTarget[p.pickupId] || topPriorityShelterId || ''}
+                                  onChange={(e) => setDeliverTarget({ ...deliverTarget, [p.pickupId]: e.target.value })}
+                                >
+                                  {sortedShelters.map((s, idx) => (
+                                    <option key={s.shelterId} value={s.shelterId}>
+                                      {idx === 0 ? '[PRIORITY] ' : ''}{s.name} (Gap: {Math.max(0, s.needed - s.fulfilled)})
+                                    </option>
+                                  ))}
+                                </select>
+                                <button onClick={() => handleDeliver(p.pickupId)} className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm">
+                                  Deliver
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === 'donate' && (
+              <form onSubmit={handleCreatePickup} className="max-w-xl p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-sky-600">New Donation</span>
+                  <button type="button" onClick={() => navigate({ tab: 'available' })} className="text-sm font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
+                    <ArrowLeft className="w-4 h-4" /> Back
+                  </button>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Area / Zone</label>
-                  <input required placeholder="e.g., North Delhi" value={shelterForm.area} onChange={e => setShelterForm({ ...shelterForm, area: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  <label className="text-sm font-semibold text-slate-700">Pickup Area / Public Landmark</label>
+                  <input required placeholder="e.g., Rohini Sector 7, Metro Gate 2" value={donorForm.area} onChange={e => setDonorForm({ ...donorForm, area: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700">Units Needed</label>
-                  <input type="number" min="1" required value={shelterForm.needed} onChange={e => setShelterForm({ ...shelterForm, needed: Number(e.target.value) })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  <label className="text-sm font-semibold text-slate-700">Items Description</label>
+                  <input required placeholder="e.g., 10 Heavy Woollen Blankets" value={donorForm.itemsSummary} onChange={e => setDonorForm({ ...donorForm, itemsSummary: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
                 </div>
-                <button type="submit" className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm">
-                  + Add Shelter
+                <div>
+                  <label className="text-sm font-semibold text-slate-700">Total Unit Count</label>
+                  <input type="number" min="1" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                </div>
+                <div>
+                  <label className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+                    <Camera className="w-4 h-4 text-sky-600" /> Bundle Photo (Optional)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={e => setPhotoFile(e.target.files?.[0] || null)}
+                    className="w-full mt-1.5 text-sm text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
+                  />
+                </div>
+                <button disabled={uploadingPhoto} type="submit" className="w-full py-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md">
+                  <PlusCircle className="w-5 h-5" /> {uploadingPhoto ? 'Uploading Photo...' : 'Publish Donation Bundle'}
                 </button>
               </form>
+            )}
 
-              {sortedShelters.length === 0 ? (
-                <div className="p-12 text-center rounded-2xl bg-white border border-slate-200 text-sm text-slate-500">
-                  No shelters registered yet. Add a night shelter above to start tracking deliveries.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                  {sortedShelters.map((s, idx) => {
-                    const pct = Math.min(100, Math.round((s.fulfilled / Math.max(1, s.needed)) * 100));
-                    return (
-                      <div key={s.shelterId} className={`p-6 rounded-2xl bg-white border shadow-sm space-y-4 ${idx === 0 ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}>
-                        <div className="flex justify-between items-start gap-2">
+            {tab === 'shelters' && (
+              <div className="space-y-6">
+                <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-4 items-end">
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-semibold text-slate-700">Shelter Name</label>
+                    <input required placeholder="e.g., Yamuna Bazar Night Shelter" value={shelterForm.name} onChange={e => setShelterForm({ ...shelterForm, name: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700">Area / Zone</label>
+                    <input required placeholder="e.g., North Delhi" value={shelterForm.area} onChange={e => setShelterForm({ ...shelterForm, area: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700">Units Needed</label>
+                    <input type="number" min="1" required value={shelterForm.needed} onChange={e => setShelterForm({ ...shelterForm, needed: Number(e.target.value) })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <button type="submit" className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm">
+                    + Add Shelter
+                  </button>
+                </form>
+
+                {sortedShelters.length === 0 ? (
+                  <div className="p-12 text-center rounded-2xl bg-white border border-slate-200 text-sm text-slate-500">
+                    No shelters registered yet. Add a night shelter above to start tracking deliveries.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                    {sortedShelters.map((s, idx) => {
+                      const pct = Math.min(100, Math.round((s.fulfilled / Math.max(1, s.needed)) * 100));
+                      return (
+                        <div key={s.shelterId} className={`p-6 rounded-2xl bg-white border shadow-sm space-y-4 ${idx === 0 ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}>
+                          <div className="flex justify-between items-start gap-2">
+                            <div>
+                              <h3 className="font-bold text-base text-slate-900">{s.name}</h3>
+                              <p className="text-xs text-slate-500 mt-0.5">{s.area}</p>
+                            </div>
+                            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">{s.urgency}</span>
+                          </div>
                           <div>
-                            <h3 className="font-bold text-base text-slate-900">{s.name}</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">{s.area}</p>
+                            <div className="flex justify-between text-xs mb-2">
+                              <span className="text-slate-500 font-semibold">Fulfilled: {s.fulfilled} / {s.needed}</span>
+                              <span className="text-sky-600 font-bold">{pct}%</span>
+                            </div>
+                            <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                              <div className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+                            </div>
                           </div>
-                          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">{s.urgency}</span>
+                          <button onClick={() => handleShelterUpdate(s)} className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                            Update Need
+                          </button>
                         </div>
-                        <div>
-                          <div className="flex justify-between text-xs mb-2">
-                            <span className="text-slate-500 font-semibold">Fulfilled: {s.fulfilled} / {s.needed}</span>
-                            <span className="text-sky-600 font-bold">{pct}%</span>
-                          </div>
-                          <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
-                            <div className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all" style={{ width: `${pct}%` }} />
-                          </div>
-                        </div>
-                        <button onClick={() => handleShelterUpdate(s)} className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
-                          Update Need
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </main>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </main>
+        </div>
 
         <footer className="border-t border-slate-200 bg-white py-4 px-6 sm:px-10 mt-10">
           <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
@@ -1347,7 +1381,7 @@ export default function App() {
         <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-md p-7 rounded-3xl bg-white border border-slate-200 shadow-2xl space-y-5">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Settings className="w-5 h-5 text-sky-600" /> Settings & Auto-Backup</h2>
+              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Settings className="w-5 h-5 text-sky-600" /> Settings & Roles</h2>
               <button onClick={closeOverlay} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
             </div>
 
@@ -1357,6 +1391,20 @@ export default function App() {
             </div>
 
             <div className="space-y-4 text-sm">
+              <div>
+                <label className="text-xs font-bold text-slate-700">Workspace View Mode</label>
+                <select
+                  value={settings.roleMode || 'ALL'}
+                  onChange={e => saveSettings({ ...settings, roleMode: e.target.value })}
+                  className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:border-sky-500 text-sm font-medium"
+                >
+                  <option value="ALL">All Roles (Donor + Volunteer + Shelter)</option>
+                  <option value="DONOR">Donor Focus (My Donations Only)</option>
+                  <option value="VOLUNTEER">Volunteer Focus (Pickups & Deliveries)</option>
+                  <option value="SHELTER">Shelter Coordinator Focus</option>
+                </select>
+              </div>
+
               <div>
                 <label className="text-xs font-bold text-slate-700">Default Area / Neighborhood</label>
                 <input

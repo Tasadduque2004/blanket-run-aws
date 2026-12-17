@@ -130,7 +130,7 @@ def lambda_handler(event, context):
                 res = pickups_table.update_item(
                     Key={'pickupId': body['pickupId']},
                     UpdateExpression="SET #s = :claimed, claimedBy = :vol, claimedByEmail = :vem",
-                    ConditionExpression=Attr('status').eq('AVAILABLE'),
+                    ConditionExpression=Attr('status').eq('AVAILABLE') & Attr('donorEmail').ne(actor_email),
                     ExpressionAttributeNames={'#s': 'status'},
                     ExpressionAttributeValues={
                         ':claimed': 'CLAIMED',
