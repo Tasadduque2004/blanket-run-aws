@@ -4,11 +4,11 @@
 **Built for:** AWS x WeMakeDevs Winter Hacks (Dec 17-20)
 
 ## Problem
-Winter blanket donation drives suffer from volunteer double-booking (two volunteers calling the same donor) and shelter stock changing mid-route.
+Winter blanket donation drives often fail due to two volunteers calling the same donor and night shelter stock changing mid-route.
 
-## Solution & AWS Architecture
+## AWS Cloud Architecture (4 Core Services)
 - **AWS Amplify**: Permanent CI/CD hosting connected to GitHub `main` branch.
-- **AWS Lambda (Python 3.12 + Function URL)**: Serverless API in `ap-south-1` handling donations, atomic claims, and shelter updates.
-- **Amazon DynamoDB**: Two tables (`BlanketPickups` & `ShelterNeeds`) using **Conditional Expressions** (`Attr('status').eq('AVAILABLE')`) so concurrent volunteer claims never cause double-booking.
-- **Amazon CloudWatch**: Live request & error monitoring.
-- **Firebase Auth + Offline Backup**: Google/Email authentication, LocalStorage disaster-recovery cache, and 1-click JSON snapshot export.
+- **AWS Lambda (Python 3.12 + Function URL)**: Serverless API in `ap-south-1` generating S3 pre-signed URLs, 4-digit handoff PINs, and atomic claim locks.
+- **Amazon DynamoDB**: Conditional Expressions (`Attr('status').eq('AVAILABLE')`) across `BlanketPickups` & `ShelterNeeds` prevent duplicate claims and sync shelter inventory.
+- **Amazon S3**: Direct browser-to-S3 donation photo proof uploads via short-lived Pre-Signed PUT URLs.
+- **Amazon CloudWatch + Firebase Auth**: Live API monitoring, Google/Email login, and offline JSON snapshot backups.

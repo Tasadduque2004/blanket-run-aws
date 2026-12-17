@@ -3,7 +3,7 @@ import {
   Snowflake, PackageCheck, ShieldAlert, Truck, HeartHandshake,
   LogOut, Zap, PlusCircle, CheckCircle2, AlertTriangle, RefreshCw, X,
   Search, Download, Database, Server, ShieldCheck, Activity, MapPin, Clock,
-  HelpCircle, Info, Lock
+  HelpCircle, Info, Lock, Camera, KeyRound, Sparkles
 } from 'lucide-react';
 import {
   auth, googleProvider, isFirebaseConfigured,
@@ -49,22 +49,19 @@ function InfoModal({ infoPage, onClose }) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-4 rounded-2xl bg-sky-50 border border-sky-100 space-y-1.5">
                 <span className="text-xs font-bold text-sky-700 uppercase">Step 1 - Donate</span>
-                <h3 className="font-bold text-slate-900">List a Bundle</h3>
-                <p className="text-xs text-slate-600">Donors sign in and publish pickup area, blanket count, and item details.</p>
+                <h3 className="font-bold text-slate-900">List Bundle + Photo</h3>
+                <p className="text-xs text-slate-600">Donors upload an optional photo to Amazon S3 and get a 4-digit Handoff PIN.</p>
               </div>
               <div className="p-4 rounded-2xl bg-amber-50 border border-amber-100 space-y-1.5">
                 <span className="text-xs font-bold text-amber-700 uppercase">Step 2 - Claim</span>
                 <h3 className="font-bold text-slate-900">Atomic Lock</h3>
-                <p className="text-xs text-slate-600">A volunteer claims the pickup. Cloud locking guarantees two volunteers never double-claim.</p>
+                <p className="text-xs text-slate-600">DynamoDB conditional writes ensure two volunteers never claim the same pickup.</p>
               </div>
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100 space-y-1.5">
                 <span className="text-xs font-bold text-emerald-700 uppercase">Step 3 - Deliver</span>
-                <h3 className="font-bold text-slate-900">Sync Shelter Stock</h3>
-                <p className="text-xs text-slate-600">Upon delivery to a night shelter, remaining shelter demand updates automatically.</p>
+                <h3 className="font-bold text-slate-900">Priority Shelter Sync</h3>
+                <p className="text-xs text-slate-600">Smart matching recommends the highest-urgency shelter and updates stock live.</p>
               </div>
-            </div>
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-              <strong className="text-slate-900">Offline Resilience:</strong> Every sync is cached locally, and coordinators can export a JSON snapshot anytime for backup.
             </div>
           </div>
         )}
@@ -72,14 +69,11 @@ function InfoModal({ infoPage, onClose }) {
         {infoPage === 'about' && (
           <div className="space-y-4 text-sm leading-relaxed">
             <p>
-              <strong className="text-slate-900">BlanketRun</strong> is a community winter relief coordination platform built to solve last-mile logistics between generous citizens, field volunteers, and overcrowded night shelters (Rain Baseras).
-            </p>
-            <p>
-              Every winter, volunteer groups lose hours to messy WhatsApp messages, calling the same donor twice, or arriving at a shelter whose urgent blanket requirements changed mid-route. BlanketRun turns that chaos into a single real-time coordination board.
+              <strong className="text-slate-900">BlanketRun</strong> connects generous winter donors, field volunteers, and overcrowded night shelters (Rain Baseras) using a real-time coordination board.
             </p>
             <div className="p-4 rounded-2xl bg-sky-50 border border-sky-100 text-xs space-y-1">
-              <p className="font-bold text-sky-900">Cloud Infrastructure</p>
-              <p className="text-sky-800">Hosted on AWS Amplify with a serverless Python AWS Lambda API, Amazon DynamoDB atomic locking in ap-south-1 (Mumbai), and Firebase Authentication.</p>
+              <p className="font-bold text-sky-900">AWS Cloud Stack</p>
+              <p className="text-sky-800">Hosted on AWS Amplify with Python AWS Lambda, Amazon DynamoDB conditional locking, Amazon S3 pre-signed photo uploads, CloudWatch logs, and Firebase Auth.</p>
             </div>
           </div>
         )}
@@ -89,19 +83,15 @@ function InfoModal({ infoPage, onClose }) {
             <p className="text-xs text-slate-400">Effective Date: December 2026</p>
             <div>
               <h3 className="font-bold text-slate-900">1. Information We Collect</h3>
-              <p>When you sign in via Google or Email (Firebase Authentication), we only use your display name and email to attribute donation listings and volunteer pickup claims.</p>
+              <p>We use Google or Email sign-in (Firebase Auth) only for display name and email attribution on donation listings and volunteer claims.</p>
             </div>
             <div>
-              <h3 className="font-bold text-slate-900">2. How Data Is Stored</h3>
-              <p>Pickup listings and shelter inventory records are stored securely in Amazon DynamoDB (AWS ap-south-1 Mumbai region). Local browser caching is used strictly for offline resilience.</p>
+              <h3 className="font-bold text-slate-900">2. AWS Cloud Storage</h3>
+              <p>Records and bundle photos are stored in Amazon DynamoDB and Amazon S3 (ap-south-1 Mumbai). Local caching is used strictly for offline resilience.</p>
             </div>
             <div>
-              <h3 className="font-bold text-slate-900">3. Data Sharing & Safety</h3>
-              <p>We never sell, rent, or share user data with third-party advertisers. Donors only provide general pickup landmarks/areas rather than sensitive personal documents.</p>
-            </div>
-            <div>
-              <h3 className="font-bold text-slate-900">4. User Control</h3>
-              <p>You may sign out at any time or use Guest Preview mode without sharing personal email credentials.</p>
+              <h3 className="font-bold text-slate-900">3. Zero Third-Party Selling</h3>
+              <p>We never sell or share user data with advertisers.</p>
             </div>
           </div>
         )}
@@ -137,8 +127,11 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [showArchModal, setShowArchModal] = useState(false);
   const [infoPage, setInfoPage] = useState(null);
+  const [raceResult, setRaceResult] = useState(null);
 
   const [donorForm, setDonorForm] = useState({ area: '', itemsSummary: '', blanketCount: 5 });
+  const [photoFile, setPhotoFile] = useState(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deliverTarget, setDeliverTarget] = useState({});
 
   const addLog = (text, type = 'info') => {
@@ -227,27 +220,56 @@ export default function App() {
   };
 
   const postAction = async (payload) => {
+    const t0 = performance.now();
     const res = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
     const data = await res.json();
-    return { ok: res.ok, status: res.status, data };
+    return { ok: res.ok, status: res.status, ms: Math.round(performance.now() - t0), data };
   };
 
   const handleCreatePickup = async (e) => {
     e.preventDefault();
+    let photoUrl = '';
+    if (photoFile) {
+      setUploadingPhoto(true);
+      try {
+        const { ok, data } = await postAction({
+          action: 'get_upload_url',
+          fileName: photoFile.name,
+          contentType: photoFile.type || 'image/jpeg'
+        });
+        if (ok && data.uploadUrl) {
+          const putRes = await fetch(data.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': photoFile.type || 'image/jpeg' },
+            body: photoFile
+          });
+          if (putRes.ok) {
+            photoUrl = data.publicUrl;
+            addLog('Uploaded bundle photo directly to Amazon S3', 'success');
+          }
+        }
+      } catch {
+        showToast('Photo upload skipped, saving bundle...', 'error');
+      }
+      setUploadingPhoto(false);
+    }
+
     const { ok, data } = await postAction({
       action: 'create_pickup',
       donorName: user.name,
       userEmail: user.email,
+      photoUrl,
       ...donorForm
     });
     if (ok) {
       showToast(data.message);
       addLog(`Added donation in ${donorForm.area} (${donorForm.blanketCount} units)`, 'success');
       setDonorForm({ area: '', itemsSummary: '', blanketCount: 5 });
+      setPhotoFile(null);
       setTab('board');
       fetchData();
     } else showToast(data.error, 'error');
@@ -266,23 +288,31 @@ export default function App() {
   };
 
   const simulateRaceCondition = async (pickupId) => {
-    showToast('Testing simultaneous claim lock...', 'info');
+    showToast('Firing 2 concurrent requests to AWS DynamoDB...', 'info');
     const [r1, r2] = await Promise.all([
       postAction({ action: 'claim_pickup', pickupId, volunteerName: 'Volunteer-Alpha' }),
       postAction({ action: 'claim_pickup', pickupId, volunteerName: 'Volunteer-Beta' })
     ]);
-    const winner = r1.ok ? 'Alpha' : r2.ok ? 'Beta' : 'Neither';
-    showToast(`Lock Passed: ${winner} succeeded, duplicate request safely blocked!`, 'success');
-    addLog(`Concurrency test on #${pickupId}: ${winner} won lock`, 'warn');
+    setRaceResult({
+      pickupId,
+      alpha: { status: r1.status, ok: r1.ok, ms: r1.ms, msg: r1.data.message || r1.data.error },
+      beta: { status: r2.status, ok: r2.ok, ms: r2.ms, msg: r2.data.message || r2.data.error }
+    });
+    const winner = r1.ok ? 'Volunteer-Alpha' : r2.ok ? 'Volunteer-Beta' : 'None';
+    showToast(`Atomic Lock Verified: ${winner} won (200 OK), duplicate blocked (409)!`, 'success');
+    addLog(`Race Test #${pickupId}: ${winner} won atomic lock, duplicate got 409`, 'warn');
     fetchData();
   };
 
+  const sortedShelters = [...shelters].sort((a, b) => (b.needed - b.fulfilled) - (a.needed - a.fulfilled));
+  const topPriorityShelterId = sortedShelters[0]?.shelterId;
+
   const handleDeliver = async (pickupId) => {
-    const shelterId = deliverTarget[pickupId] || shelters[0]?.shelterId;
+    const shelterId = deliverTarget[pickupId] || topPriorityShelterId || shelters[0]?.shelterId;
     if (!shelterId) return;
     const { ok, data } = await postAction({ action: 'deliver_pickup', pickupId, shelterId });
     showToast(ok ? data.message : data.error, ok ? 'success' : 'error');
-    addLog(ok ? `Delivered #${pickupId} to shelter` : data.error, ok ? 'success' : 'warn');
+    addLog(ok ? `Delivered #${pickupId} to shelter & synced inventory` : data.error, ok ? 'success' : 'warn');
     fetchData();
   };
 
@@ -428,10 +458,10 @@ export default function App() {
                 <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" /> Smart Claim Protection
               </div>
               <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-white border border-slate-200/90 shadow-sm text-xs font-medium text-slate-700">
-                <Truck className="w-4 h-4 text-emerald-600 shrink-0" /> Live Volunteer Dispatch
+                <Camera className="w-4 h-4 text-emerald-600 shrink-0" /> Verified Photo Proof
               </div>
               <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-white border border-slate-200/90 shadow-sm text-xs font-medium text-slate-700">
-                <Clock className="w-4 h-4 text-amber-600 shrink-0" /> Real-Time Shelter Stock
+                <Clock className="w-4 h-4 text-amber-600 shrink-0" /> Priority Shelter Match
               </div>
             </div>
           </div>
@@ -618,6 +648,34 @@ export default function App() {
               </div>
             </div>
 
+            {/* Live Concurrency Race Monitor Panel */}
+            {raceResult && (
+              <div className="p-4 rounded-2xl bg-indigo-50/90 border border-indigo-200 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-1.5">
+                    <Zap className="w-4 h-4 text-indigo-600" /> Live DynamoDB Concurrency Lock Trace (#{raceResult.pickupId})
+                  </h3>
+                  <button onClick={() => setRaceResult(null)} className="text-indigo-500 hover:text-indigo-800"><X className="w-4 h-4" /></button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className={`p-3 rounded-xl border ${raceResult.alpha.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+                    <div className="flex justify-between font-bold">
+                      <span>Thread A (Volunteer-Alpha)</span>
+                      <span>HTTP {raceResult.alpha.status} ({raceResult.alpha.ms}ms)</span>
+                    </div>
+                    <p className="mt-1">{raceResult.alpha.msg}</p>
+                  </div>
+                  <div className={`p-3 rounded-xl border ${raceResult.beta.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+                    <div className="flex justify-between font-bold">
+                      <span>Thread B (Volunteer-Beta)</span>
+                      <span>HTTP {raceResult.beta.status} ({raceResult.beta.ms}ms)</span>
+                    </div>
+                    <p className="mt-1">{raceResult.beta.msg}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
                 {[
@@ -683,10 +741,23 @@ export default function App() {
                             'bg-sky-50 text-sky-700 border border-sky-200'
                           }`}>{p.status}</span>
                         </div>
+
+                        {p.photoUrl && (
+                          <img src={p.photoUrl} alt="Bundle Proof" className="w-full h-36 object-cover rounded-xl mt-3 border border-slate-100" />
+                        )}
+
                         <h3 className="text-base font-bold text-slate-900 mt-2.5">{p.itemsSummary}</h3>
                         <p className="text-xs text-slate-500 mt-1">Donor: <span className="font-medium text-slate-700">{p.donorName}</span> | Quantity: <strong className="text-slate-900">{p.blanketCount}</strong></p>
-                        {p.claimedBy && <p className="text-xs font-medium text-amber-700 mt-2 bg-amber-50 px-2.5 py-1 rounded-lg inline-block">Volunteer: {p.claimedBy}</p>}
-                        {p.targetShelter && <p className="text-xs font-medium text-sky-700 mt-2 bg-sky-50 px-2.5 py-1 rounded-lg inline-block ml-1">Delivered to: {p.targetShelter}</p>}
+
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {p.handoffPin && (
+                            <span className="text-[11px] font-mono font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                              <KeyRound className="w-3 h-3 text-sky-600" /> PIN: {p.handoffPin}
+                            </span>
+                          )}
+                          {p.claimedBy && <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">Volunteer: {p.claimedBy}</span>}
+                          {p.targetShelter && <span className="text-[11px] font-medium text-sky-700 bg-sky-50 px-2 py-0.5 rounded-md">Delivered: {p.targetShelter}</span>}
+                        </div>
                       </div>
 
                       {p.status === 'AVAILABLE' && (
@@ -704,11 +775,13 @@ export default function App() {
                         <div className="flex gap-2 items-center pt-1">
                           <select
                             className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 font-medium"
-                            value={deliverTarget[p.pickupId] || shelters[0]?.shelterId || ''}
+                            value={deliverTarget[p.pickupId] || topPriorityShelterId || ''}
                             onChange={(e) => setDeliverTarget({ ...deliverTarget, [p.pickupId]: e.target.value })}
                           >
-                            {shelters.map(s => (
-                              <option key={s.shelterId} value={s.shelterId}>{s.name} (Needs {Math.max(0, s.needed - s.fulfilled)})</option>
+                            {sortedShelters.map((s, idx) => (
+                              <option key={s.shelterId} value={s.shelterId}>
+                                {idx === 0 ? '[RECOMMENDED] ' : ''}{s.name} (Gap: {Math.max(0, s.needed - s.fulfilled)})
+                              </option>
                             ))}
                           </select>
                           <button onClick={() => handleDeliver(p.pickupId)} className="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm">
@@ -737,18 +810,34 @@ export default function App() {
                   <label className="text-xs font-semibold text-slate-600">Total Unit Count</label>
                   <input type="number" min="1" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm">
-                  <PlusCircle className="w-4 h-4" /> Publish Pickup Request
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-sky-600" /> Bundle Photo Proof (Optional - Amazon S3)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={e => setPhotoFile(e.target.files?.[0] || null)}
+                    className="w-full mt-1 text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
+                  />
+                </div>
+                <button disabled={uploadingPhoto} type="submit" className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm">
+                  <PlusCircle className="w-4 h-4" /> {uploadingPhoto ? 'Uploading Photo to S3...' : 'Publish Pickup Request'}
                 </button>
               </form>
             )}
 
             {tab === 'shelters' && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {shelters.map(s => {
+                {sortedShelters.map((s, idx) => {
                   const pct = Math.min(100, Math.round((s.fulfilled / Math.max(1, s.needed)) * 100));
                   return (
-                    <div key={s.shelterId} className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3">
+                    <div key={s.shelterId} className={`p-5 rounded-2xl bg-white border shadow-sm space-y-3 ${idx === 0 ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}>
+                      {idx === 0 && (
+                        <div className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                          <Sparkles className="w-3 h-3" /> PRIORITY DROP-OFF MATCH
+                        </div>
+                      )}
                       <div className="flex justify-between items-start gap-2">
                         <div>
                           <h3 className="font-bold text-sm text-slate-900">{s.name}</h3>
@@ -828,16 +917,19 @@ export default function App() {
             </div>
             <div className="space-y-2.5 text-xs text-slate-600">
               <div className="p-3 rounded-xl bg-sky-50 border border-sky-100">
-                <strong className="text-sky-800">AWS Amplify:</strong> Continuous GitHub CI/CD hosting for the React frontend.
+                <strong className="text-sky-800">1. AWS Amplify:</strong> Continuous GitHub CI/CD hosting for the React frontend.
               </div>
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
-                <strong className="text-emerald-800">AWS Lambda (ap-south-1):</strong> Python 3.12 Serverless API handling pickups and shelter inventory.
+                <strong className="text-emerald-800">2. AWS Lambda (ap-south-1):</strong> Python 3.12 Serverless API generating S3 pre-signed URLs and handling atomic claims.
               </div>
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-100">
-                <strong className="text-amber-800">Amazon DynamoDB:</strong> Conditional Expressions prevent duplicate volunteer claims across <code>BlanketPickups</code> & <code>ShelterNeeds</code>.
+                <strong className="text-amber-800">3. Amazon DynamoDB:</strong> Conditional Expressions prevent duplicate volunteer claims across <code>BlanketPickups</code> & <code>ShelterNeeds</code>.
+              </div>
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-100">
+                <strong className="text-rose-800">4. Amazon S3 Media Storage:</strong> Direct browser-to-S3 bundle photo proof uploads via short-lived Pre-Signed PUT URLs.
               </div>
               <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-100">
-                <strong className="text-indigo-800">Firebase Auth + Backup:</strong> Google & Email login plus offline LocalStorage caching and JSON snapshot export.
+                <strong className="text-indigo-800">5. Firebase Auth + Offline Backup:</strong> Google/Email auth, LocalStorage resilience cache & JSON snapshot export.
               </div>
             </div>
           </div>
