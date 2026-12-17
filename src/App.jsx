@@ -4,13 +4,13 @@ import {
   LogOut, Zap, PlusCircle, CheckCircle2, AlertTriangle, RefreshCw, X,
   Search, Download, Server, ShieldCheck, Activity, MapPin, Clock,
   HelpCircle, Info, Lock, Camera, KeyRound, MoreVertical, Settings, Trash2, Copy,
-  Eye, EyeOff, ArrowLeft
+  Eye, EyeOff, ArrowLeft, MailCheck
 } from 'lucide-react';
 import {
   auth, googleProvider, isFirebaseConfigured,
   signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut
 } from './firebase';
-import { onAuthStateChanged, updateProfile } from 'firebase/auth';
+import { onAuthStateChanged, updateProfile, sendEmailVerification } from 'firebase/auth';
 
 const API_URL = import.meta.env.VITE_AWS_API_URL || "https://vb2jc72tr53dw6ac7yuzngvkpy0nudpi.lambda-url.ap-south-1.on.aws/";
 const BACKUP_KEY = "blanketrun_aws_backup_v1";
@@ -69,7 +69,7 @@ function InfoModal({ infoPage, onClose }) {
               <strong className="text-slate-900">BlanketRun</strong> is a winter relief coordination platform built to connect donors, field volunteers, and local night shelters with real-time transparency.
             </p>
             <p>
-              Instead of relying on manual spreadsheets or fragmented messages, BlanketRun provides a single source of truth powered by AWS serverless infrastructure and Firebase Authentication.
+              Instead of relying on manual spreadsheets or fragmented messages, BlanketRun provides a single source of truth powered by AWS serverless infrastructure and verified authentication.
             </p>
           </div>
         )}
@@ -79,11 +79,11 @@ function InfoModal({ infoPage, onClose }) {
             <p className="text-xs text-slate-400">Effective Date: December 2026</p>
             <div>
               <h3 className="font-semibold text-slate-900">1. Account Data</h3>
-              <p>Authentication is handled via Firebase (Google or Email/Password). Only your name and email are used to track your donation listings and pickup claims.</p>
+              <p>Authentication requires a verified Google or Email account via Firebase. Only your name and email are used to attribute your donation listings and pickup claims.</p>
             </div>
             <div>
-              <h3 className="font-semibold text-slate-900">2. Cloud & Local Storage</h3>
-              <p>Operational records and uploaded photos are stored in Amazon DynamoDB and Amazon S3 (ap-south-1). Browser local storage is used only as an offline cache.</p>
+              <h3 className="font-semibold text-slate-900">2. Cloud & Auto-Backup</h3>
+              <p>Operational records and uploaded photos are stored in Amazon DynamoDB and Amazon S3 (ap-south-1). Automatic local caching is used only for offline resilience.</p>
             </div>
             <div>
               <h3 className="font-semibold text-slate-900">3. Data Sharing</h3>
@@ -107,6 +107,7 @@ function InfoModal({ infoPage, onClose }) {
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState('');
   const [authLoading, setAuthLoading] = useState(true);
   const [isSignUp, setIsSignUp] = useState(false);
   const [fullName, setFullName] = useState('');
@@ -149,7 +150,6 @@ export default function App() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deliverTarget, setDeliverTarget] = useState({});
 
-  // Sync navigation state with Browser History so Back button works naturally!
   const navigate = (patch) => {
     const next = {
       tab: patch.tab !== undefined ? patch.tab : tab,
@@ -196,19 +196,27 @@ export default function App() {
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 4500);
   };
 
   useEffect(() => {
     if (isFirebaseConfigured && auth) {
       return onAuthStateChanged(auth, (fbUser) => {
         if (fbUser) {
-          setUser({
-            name: fbUser.displayName || fbUser.email.split('@')[0],
-            email: fbUser.email
-          });
+          const isPasswordUser = fbUser.providerData?.some(p => p.providerId === 'password');
+          if (isPasswordUser && !fbUser.emailVerified) {
+            setUser(null);
+            setPendingVerifyEmail(fbUser.email);
+          } else {
+            setPendingVerifyEmail('');
+            setUser({
+              name: fbUser.displayName || fbUser.email.split('@')[0],
+              email: fbUser.email
+            });
+          }
         } else {
           setUser(null);
+          setPendingVerifyEmail('');
         }
         setAuthLoading(false);
       });
@@ -244,7 +252,7 @@ export default function App() {
         setShelters(parsed.shelters || []);
         setLastSynced(parsed.savedAt || 'Cached');
         setOfflineBackupMode(true);
-        showToast('Network unreachable - Loaded offline backup cache', 'error');
+        showToast('Network unreachable - Loaded auto-backup cache', 'error');
       } else {
         showToast('Failed to reach server', 'error');
       }
@@ -265,10 +273,10 @@ export default function App() {
 
   const clearLocalBackup = () => {
     localStorage.removeItem(BACKUP_KEY);
-    showToast('Offline backup cache cleared');
+    showToast('Local auto-backup cache cleared');
   };
 
-  const exportBackupJson = () => {
+  const downloadBackupCopy = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
       region: 'ap-south-1',
@@ -283,9 +291,8 @@ export default function App() {
     a.download = `blanketrun-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Backup snapshot downloaded (.json)');
-    addLog('Exported JSON snapshot backup', 'info');
-    setHeaderMenuOpen(false);
+    showToast('Backup file downloaded');
+    addLog('Downloaded manual backup copy', 'info');
   };
 
   const postAction = async (payload) => {
@@ -427,13 +434,44 @@ export default function App() {
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         if (fullName.trim()) {
           await updateProfile(cred.user, { displayName: fullName.trim() });
-          setUser({ name: fullName.trim(), email: cred.user.email });
         }
-        showToast('Account created! Welcome to BlanketRun.');
+        await sendEmailVerification(cred.user);
+        setPendingVerifyEmail(cred.user.email);
+        showToast('Verification link sent! Please check your email inbox.');
       } else {
-        await signInWithEmailAndPassword(auth, email, password);
-        showToast('Signed in successfully');
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        if (!cred.user.emailVerified) {
+          setPendingVerifyEmail(cred.user.email);
+          showToast('Please verify your email address before continuing.', 'error');
+        } else {
+          showToast('Signed in successfully');
+        }
       }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const checkEmailVerified = async () => {
+    if (!auth?.currentUser) return;
+    await auth.currentUser.reload();
+    if (auth.currentUser.emailVerified) {
+      setPendingVerifyEmail('');
+      setUser({
+        name: auth.currentUser.displayName || auth.currentUser.email.split('@')[0],
+        email: auth.currentUser.email
+      });
+      showToast('Email verified! Welcome to BlanketRun.');
+    } else {
+      showToast('Not verified yet. Click the link in your email (check Spam too).', 'error');
+    }
+  };
+
+  const resendVerification = async () => {
+    if (!auth?.currentUser) return;
+    try {
+      await sendEmailVerification(auth.currentUser);
+      showToast('Verification email resent!');
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -450,6 +488,7 @@ export default function App() {
 
   const handleLogout = () => {
     setHeaderMenuOpen(false);
+    setPendingVerifyEmail('');
     if (auth?.currentUser) signOut(auth);
     setUser(null);
     showToast('Signed out');
@@ -543,110 +582,135 @@ export default function App() {
           </div>
 
           <div className="lg:col-span-5">
-            <div className="p-7 rounded-3xl bg-white border border-slate-200 shadow-xl shadow-slate-200/60 space-y-5">
-              {/* Distinct Sign In / Create Account Switcher */}
-              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsSignUp(false)}
-                  className={`py-2 rounded-lg text-xs font-bold transition ${!isSignUp ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-                >
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsSignUp(true)}
-                  className={`py-2 rounded-lg text-xs font-bold transition ${isSignUp ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-                >
-                  Create Account
-                </button>
-              </div>
-
-              <div>
-                <h2 className="text-xl font-bold text-slate-900">
-                  {isSignUp ? 'Create your BlanketRun account' : 'Welcome back'}
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  {isSignUp
-                    ? 'Register with your name and email to start donating or volunteering.'
-                    : 'Sign in with Google or your registered email to continue.'}
+            {pendingVerifyEmail ? (
+              <div className="p-7 rounded-3xl bg-white border border-slate-200 shadow-xl shadow-slate-200/60 space-y-4 text-center">
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+                  <MailCheck className="w-6 h-6" />
+                </div>
+                <h2 className="text-xl font-bold text-slate-900">Verify your email</h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  We sent a verification link to <strong className="text-slate-900">{pendingVerifyEmail}</strong>. Click the link in your inbox (or Spam folder), then tap below to continue.
                 </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm flex items-center justify-center gap-2.5 border border-slate-300 shadow-sm transition"
-              >
-                <GoogleIcon /> {isSignUp ? 'Sign up with Google' : 'Continue with Google'}
-              </button>
-
-              <div className="relative flex py-0.5 items-center">
-                <div className="flex-grow border-t border-slate-200" />
-                <span className="shrink mx-3 text-[11px] font-medium text-slate-400">OR</span>
-                <div className="flex-grow border-t border-slate-200" />
-              </div>
-
-              <form onSubmit={handleFirebaseAuth} className="space-y-3">
-                {isSignUp && (
-                  <input
-                    type="text"
-                    required
-                    placeholder="Full Name (e.g., Tasadduque)"
-                    value={fullName}
-                    onChange={e => setFullName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
-                  />
-                )}
-                <input
-                  type="email"
-                  required
-                  placeholder="Email address"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
-                />
-                <div className="relative">
-                  <input
-                    type={showPass ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    placeholder="Password (min 6 characters)"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPass(!showPass)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
-                  >
-                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                <button
+                  onClick={checkEmailVerified}
+                  className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm shadow-sm transition"
+                >
+                  I Have Verified My Email
+                </button>
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button onClick={resendVerification} className="text-sky-600 font-semibold hover:underline">
+                    Resend link
+                  </button>
+                  <button onClick={handleLogout} className="text-slate-500 hover:text-slate-800">
+                    Use another email
                   </button>
                 </div>
-                {isSignUp && (
+              </div>
+            ) : (
+              <div className="p-7 rounded-3xl bg-white border border-slate-200 shadow-xl shadow-slate-200/60 space-y-5">
+                <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setIsSignUp(false)}
+                    className={`py-2 rounded-lg text-xs font-bold transition ${!isSignUp ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSignUp(true)}
+                    className={`py-2 rounded-lg text-xs font-bold transition ${isSignUp ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                  >
+                    Create Account
+                  </button>
+                </div>
+
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">
+                    {isSignUp ? 'Create your BlanketRun account' : 'Welcome back'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {isSignUp
+                      ? 'Valid email verification is required to join.'
+                      : 'Sign in with Google or your verified email.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm flex items-center justify-center gap-2.5 border border-slate-300 shadow-sm transition"
+                >
+                  <GoogleIcon /> {isSignUp ? 'Sign up with Google' : 'Continue with Google'}
+                </button>
+
+                <div className="relative flex py-0.5 items-center">
+                  <div className="flex-grow border-t border-slate-200" />
+                  <span className="shrink mx-3 text-[11px] font-medium text-slate-400">OR</span>
+                  <div className="flex-grow border-t border-slate-200" />
+                </div>
+
+                <form onSubmit={handleFirebaseAuth} className="space-y-3">
+                  {isSignUp && (
+                    <input
+                      type="text"
+                      required
+                      placeholder="Full Name"
+                      value={fullName}
+                      onChange={e => setFullName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
+                    />
+                  )}
                   <input
-                    type={showPass ? 'text' : 'password'}
+                    type="email"
                     required
-                    minLength={6}
-                    placeholder="Confirm Password"
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
+                    placeholder="Valid email address"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
                   />
-                )}
-                <button
-                  type="submit"
-                  className={`w-full py-2.5 rounded-xl text-white font-semibold text-sm shadow-sm transition ${
-                    isSignUp
-                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700'
-                      : 'bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700'
-                  }`}
-                >
-                  {isSignUp ? 'Create Free Account' : 'Sign In'}
-                </button>
-              </form>
-            </div>
+                  <div className="relative">
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Password (min 6 characters)"
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass(!showPass)}
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                    >
+                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {isSignUp && (
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Confirm Password"
+                      value={confirmPassword}
+                      onChange={e => setConfirmPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
+                    />
+                  )}
+                  <button
+                    type="submit"
+                    className={`w-full py-2.5 rounded-xl text-white font-semibold text-sm shadow-sm transition ${
+                      isSignUp
+                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700'
+                        : 'bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700'
+                    }`}
+                  >
+                    {isSignUp ? 'Create Account & Verify Email' : 'Sign In'}
+                  </button>
+                </form>
+              </div>
+            )}
           </div>
         </main>
 
@@ -684,7 +748,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  {lastSynced ? `Synced at ${lastSynced}` : 'Connecting...'}
+                  {lastSynced ? `Auto-Backup Synced (${lastSynced})` : 'Connecting...'}
                 </p>
               </div>
             </div>
@@ -704,7 +768,7 @@ export default function App() {
               </button>
 
               {headerMenuOpen && (
-                <div className="absolute right-0 top-12 w-56 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50 text-xs font-medium text-slate-700">
+                <div className="absolute right-0 top-12 w-52 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-50 text-xs font-medium text-slate-700">
                   <div className="px-4 py-2 border-b border-slate-100 sm:hidden">
                     <p className="font-bold text-slate-900">{user.name}</p>
                     <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
@@ -720,12 +784,6 @@ export default function App() {
                     className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2.5"
                   >
                     <Server className="w-4 h-4 text-sky-600" /> Cloud Architecture
-                  </button>
-                  <button
-                    onClick={exportBackupJson}
-                    className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2.5"
-                  >
-                    <Download className="w-4 h-4 text-emerald-600" /> Export JSON Snapshot
                   </button>
                   <div className="my-1 border-t border-slate-100" />
                   <button
@@ -1093,7 +1151,7 @@ export default function App() {
         <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-md p-6 rounded-2xl bg-white border border-slate-200 shadow-2xl space-y-5">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2"><Settings className="w-4 h-4 text-sky-600" /> Account & Settings</h2>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2"><Settings className="w-4 h-4 text-sky-600" /> Settings & Auto-Backup</h2>
               <button onClick={closeOverlay} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
             </div>
 
@@ -1113,22 +1171,24 @@ export default function App() {
                 />
               </div>
 
-              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <label className="flex items-center justify-between p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-slate-800">Offline Backup Cache</p>
-                  <p className="text-[11px] text-slate-500">Save latest cloud state locally for offline fallback</p>
+                  <p className="font-semibold text-emerald-900">Automatic Cloud & Offline Backup</p>
+                  <p className="text-[11px] text-emerald-700">
+                    {settings.offlineCache ? `Active - Last auto-saved at ${lastSynced || 'Syncing'}` : 'Disabled'}
+                  </p>
                 </div>
                 <input
                   type="checkbox"
                   checked={settings.offlineCache}
                   onChange={e => saveSettings({ ...settings, offlineCache: e.target.checked })}
-                  className="w-4 h-4 accent-sky-600"
+                  className="w-4 h-4 accent-emerald-600"
                 />
               </label>
 
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <button onClick={exportBackupJson} className="py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold flex items-center justify-center gap-1.5">
-                  <Download className="w-3.5 h-3.5" /> Export JSON
+                <button onClick={downloadBackupCopy} className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold flex items-center justify-center gap-1.5">
+                  <Download className="w-3.5 h-3.5" /> Download Copy
                 </button>
                 <button onClick={clearLocalBackup} className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">
                   Clear Cache
@@ -1160,7 +1220,7 @@ export default function App() {
                 <strong className="text-rose-800">4. Amazon S3:</strong> Direct photo uploads via short-lived Pre-Signed PUT URLs.
               </div>
               <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-100">
-                <strong className="text-indigo-800">5. Firebase Auth + Backup:</strong> Google/Email authentication with offline cache and JSON export.
+                <strong className="text-indigo-800">5. Verified Auth + Auto-Backup:</strong> Google & Email-verified sign-in with automatic offline fallback.
               </div>
             </div>
           </div>
