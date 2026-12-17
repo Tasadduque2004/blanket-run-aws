@@ -3,13 +3,14 @@ import {
   Snowflake, PackageCheck, ShieldAlert, Truck, HeartHandshake,
   LogOut, Zap, PlusCircle, CheckCircle2, AlertTriangle, RefreshCw, X,
   Search, Download, Server, ShieldCheck, Activity, MapPin, Clock,
-  HelpCircle, Info, Lock, Camera, KeyRound, MoreVertical, Settings, Trash2, Copy
+  HelpCircle, Info, Lock, Camera, KeyRound, MoreVertical, Settings, Trash2, Copy,
+  Eye, EyeOff, ArrowLeft
 } from 'lucide-react';
 import {
   auth, googleProvider, isFirebaseConfigured,
   signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut
 } from './firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, updateProfile } from 'firebase/auth';
 
 const API_URL = import.meta.env.VITE_AWS_API_URL || "https://vb2jc72tr53dw6ac7yuzngvkpy0nudpi.lambda-url.ap-south-1.on.aws/";
 const BACKUP_KEY = "blanketrun_aws_backup_v1";
@@ -91,7 +92,10 @@ function InfoModal({ infoPage, onClose }) {
           </div>
         )}
 
-        <div className="pt-2 flex justify-end">
+        <div className="pt-2 flex justify-between items-center">
+          <button onClick={onClose} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800">
+            <ArrowLeft className="w-3.5 h-3.5" /> Back
+          </button>
           <button onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">
             Close
           </button>
@@ -105,8 +109,11 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [isSignUp, setIsSignUp] = useState(false);
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPass, setShowPass] = useState(false);
 
   const [tab, setTab] = useState('board');
   const [pickups, setPickups] = useState([]);
@@ -122,14 +129,12 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [raceResult, setRaceResult] = useState(null);
 
-  // Menus & Modals
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [cardMenuId, setCardMenuId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showArchModal, setShowArchModal] = useState(false);
   const [infoPage, setInfoPage] = useState(null);
 
-  // User Settings (saved in localStorage)
   const [settings, setSettings] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || { defaultArea: '', offlineCache: true };
@@ -143,6 +148,46 @@ export default function App() {
   const [photoFile, setPhotoFile] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deliverTarget, setDeliverTarget] = useState({});
+
+  // Sync navigation state with Browser History so Back button works naturally!
+  const navigate = (patch) => {
+    const next = {
+      tab: patch.tab !== undefined ? patch.tab : tab,
+      infoPage: patch.infoPage !== undefined ? patch.infoPage : infoPage,
+      showSettings: patch.showSettings !== undefined ? patch.showSettings : showSettings,
+      showArchModal: patch.showArchModal !== undefined ? patch.showArchModal : showArchModal,
+    };
+    setTab(next.tab);
+    setInfoPage(next.infoPage);
+    setShowSettings(next.showSettings);
+    setShowArchModal(next.showArchModal);
+    window.history.pushState(next, '');
+  };
+
+  const closeOverlay = () => {
+    if (window.history.state && (window.history.state.infoPage || window.history.state.showSettings || window.history.state.showArchModal)) {
+      window.history.back();
+    } else {
+      setInfoPage(null);
+      setShowSettings(false);
+      setShowArchModal(false);
+    }
+  };
+
+  useEffect(() => {
+    window.history.replaceState({ tab: 'board', infoPage: null, showSettings: false, showArchModal: false }, '');
+    const onPopState = (e) => {
+      const st = e.state || { tab: 'board', infoPage: null, showSettings: false, showArchModal: false };
+      setTab(st.tab || 'board');
+      setInfoPage(st.infoPage || null);
+      setShowSettings(Boolean(st.showSettings));
+      setShowArchModal(Boolean(st.showArchModal));
+      setHeaderMenuOpen(false);
+      setCardMenuId(null);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const addLog = (text, type = 'info') => {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -294,7 +339,7 @@ export default function App() {
       addLog(`Listed bundle in ${donorForm.area} (${donorForm.blanketCount} units)`, 'success');
       setDonorForm({ area: settings.defaultArea || '', itemsSummary: '', blanketCount: 5 });
       setPhotoFile(null);
-      setTab('board');
+      navigate({ tab: 'board' });
       fetchData();
     } else showToast(data.error, 'error');
   };
@@ -372,12 +417,23 @@ export default function App() {
     fetchData();
   };
 
-  const handleFirebaseEmail = async (e) => {
+  const handleFirebaseAuth = async (e) => {
     e.preventDefault();
     try {
-      if (isSignUp) await createUserWithEmailAndPassword(auth, email, password);
-      else await signInWithEmailAndPassword(auth, email, password);
-      showToast('Signed in successfully');
+      if (isSignUp) {
+        if (password !== confirmPassword) {
+          return showToast('Passwords do not match!', 'error');
+        }
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        if (fullName.trim()) {
+          await updateProfile(cred.user, { displayName: fullName.trim() });
+          setUser({ name: fullName.trim(), email: cred.user.email });
+        }
+        showToast('Account created! Welcome to BlanketRun.');
+      } else {
+        await signInWithEmailAndPassword(auth, email, password);
+        showToast('Signed in successfully');
+      }
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -427,7 +483,7 @@ export default function App() {
         <div className="absolute -top-24 -left-24 w-96 h-96 bg-sky-200/35 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 -right-24 w-96 h-96 bg-indigo-200/35 rounded-full blur-3xl pointer-events-none" />
 
-        <InfoModal infoPage={infoPage} onClose={() => setInfoPage(null)} />
+        <InfoModal infoPage={infoPage} onClose={closeOverlay} />
 
         {toast && (
           <div className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg border flex items-center gap-2 text-sm font-medium ${
@@ -487,26 +543,61 @@ export default function App() {
           </div>
 
           <div className="lg:col-span-5">
-            <div className="p-8 rounded-3xl bg-white border border-slate-200 shadow-xl shadow-slate-200/60 space-y-5">
+            <div className="p-7 rounded-3xl bg-white border border-slate-200 shadow-xl shadow-slate-200/60 space-y-5">
+              {/* Distinct Sign In / Create Account Switcher */}
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsSignUp(false)}
+                  className={`py-2 rounded-lg text-xs font-bold transition ${!isSignUp ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsSignUp(true)}
+                  className={`py-2 rounded-lg text-xs font-bold transition ${isSignUp ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                >
+                  Create Account
+                </button>
+              </div>
+
               <div>
-                <h2 className="text-xl font-bold text-slate-900">Sign in to your account</h2>
-                <p className="text-xs text-slate-500 mt-1">Authenticate to post donations, claim pickups, or manage shelters.</p>
+                <h2 className="text-xl font-bold text-slate-900">
+                  {isSignUp ? 'Create your BlanketRun account' : 'Welcome back'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  {isSignUp
+                    ? 'Register with your name and email to start donating or volunteering.'
+                    : 'Sign in with Google or your registered email to continue.'}
+                </p>
               </div>
 
               <button
+                type="button"
                 onClick={handleGoogleLogin}
                 className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm flex items-center justify-center gap-2.5 border border-slate-300 shadow-sm transition"
               >
-                <GoogleIcon /> Continue with Google
+                <GoogleIcon /> {isSignUp ? 'Sign up with Google' : 'Continue with Google'}
               </button>
 
-              <div className="relative flex py-1 items-center">
+              <div className="relative flex py-0.5 items-center">
                 <div className="flex-grow border-t border-slate-200" />
                 <span className="shrink mx-3 text-[11px] font-medium text-slate-400">OR</span>
                 <div className="flex-grow border-t border-slate-200" />
               </div>
 
-              <form onSubmit={handleFirebaseEmail} className="space-y-3">
+              <form onSubmit={handleFirebaseAuth} className="space-y-3">
+                {isSignUp && (
+                  <input
+                    type="text"
+                    required
+                    placeholder="Full Name (e.g., Tasadduque)"
+                    value={fullName}
+                    onChange={e => setFullName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
+                  />
+                )}
                 <input
                   type="email"
                   required
@@ -515,25 +606,46 @@ export default function App() {
                   onChange={e => setEmail(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
                 />
-                <input
-                  type="password"
-                  required
-                  placeholder="Password (min 6 characters)"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
-                />
+                <div className="relative">
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    placeholder="Password (min 6 characters)"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass(!showPass)}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                  >
+                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {isSignUp && (
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    placeholder="Confirm Password"
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm transition"
+                  />
+                )}
                 <button
                   type="submit"
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white font-semibold text-sm shadow-sm transition"
+                  className={`w-full py-2.5 rounded-xl text-white font-semibold text-sm shadow-sm transition ${
+                    isSignUp
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700'
+                      : 'bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700'
+                  }`}
                 >
-                  {isSignUp ? 'Create Account' : 'Sign In'}
+                  {isSignUp ? 'Create Free Account' : 'Sign In'}
                 </button>
               </form>
-
-              <button onClick={() => setIsSignUp(!isSignUp)} className="w-full text-xs font-medium text-sky-600 hover:underline text-center">
-                {isSignUp ? 'Already have an account? Sign In' : 'New to BlanketRun? Create an account'}
-              </button>
             </div>
           </div>
         </main>
@@ -542,9 +654,9 @@ export default function App() {
           <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <span>BlanketRun Relief Platform</span>
             <div className="flex gap-5 font-medium">
-              <button onClick={() => setInfoPage('how')} className="hover:text-sky-600">How It Works</button>
-              <button onClick={() => setInfoPage('about')} className="hover:text-sky-600">About Us</button>
-              <button onClick={() => setInfoPage('privacy')} className="hover:text-sky-600">Privacy Policy</button>
+              <button onClick={() => navigate({ infoPage: 'how' })} className="hover:text-sky-600">How It Works</button>
+              <button onClick={() => navigate({ infoPage: 'about' })} className="hover:text-sky-600">About Us</button>
+              <button onClick={() => navigate({ infoPage: 'privacy' })} className="hover:text-sky-600">Privacy Policy</button>
             </div>
           </div>
         </footer>
@@ -555,10 +667,9 @@ export default function App() {
   // ==================== CLEAN PROFESSIONAL AUTHENTICATED WORKSPACE ====================
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between">
-      <InfoModal infoPage={infoPage} onClose={() => setInfoPage(null)} />
+      <InfoModal infoPage={infoPage} onClose={closeOverlay} />
 
       <div>
-        {/* Clean Minimal Header with 3-Dot Menu */}
         <header className="border-b border-slate-200 bg-white/90 backdrop-blur-xl sticky top-0 z-30">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -584,7 +695,6 @@ export default function App() {
                 <span className="text-xs font-semibold text-slate-800">{user.name}</span>
               </div>
 
-              {/* 3-Dot Header Menu */}
               <button
                 onClick={() => setHeaderMenuOpen(!headerMenuOpen)}
                 className="p-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 shadow-sm transition"
@@ -600,13 +710,13 @@ export default function App() {
                     <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
                   </div>
                   <button
-                    onClick={() => { setHeaderMenuOpen(false); setShowSettings(true); }}
+                    onClick={() => { setHeaderMenuOpen(false); navigate({ showSettings: true }); }}
                     className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2.5"
                   >
                     <Settings className="w-4 h-4 text-slate-500" /> Settings & Backup
                   </button>
                   <button
-                    onClick={() => { setHeaderMenuOpen(false); setShowArchModal(true); }}
+                    onClick={() => { setHeaderMenuOpen(false); navigate({ showArchModal: true }); }}
                     className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2.5"
                   >
                     <Server className="w-4 h-4 text-sky-600" /> Cloud Architecture
@@ -641,7 +751,6 @@ export default function App() {
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-9 space-y-6">
-            {/* Single Clean KPI Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
                 <div>
@@ -666,7 +775,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Live Concurrency Race Monitor Panel */}
             {raceResult && (
               <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
@@ -694,7 +802,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Single Tab Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1 bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm">
                 {[
@@ -704,7 +811,7 @@ export default function App() {
                 ].map(t => (
                   <button
                     key={t.id}
-                    onClick={() => setTab(t.id)}
+                    onClick={() => navigate({ tab: t.id })}
                     className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
                       tab === t.id ? 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
                     }`}
@@ -719,7 +826,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* TAB 1: PICKUP BOARD */}
             {tab === 'board' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap gap-3 items-center justify-between bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
@@ -751,7 +857,7 @@ export default function App() {
                   <div className="p-10 text-center rounded-2xl bg-white border border-slate-200 space-y-3">
                     <p className="text-sm font-semibold text-slate-700">No pickup listings yet.</p>
                     <p className="text-xs text-slate-500">Create your first real donation bundle in the "+ Donate Blankets" tab.</p>
-                    <button onClick={() => setTab('donate')} className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-semibold">
+                    <button onClick={() => navigate({ tab: 'donate' })} className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-semibold">
                       + Post First Donation
                     </button>
                   </div>
@@ -771,7 +877,6 @@ export default function App() {
                                 'bg-sky-50 text-sky-700 border border-sky-200'
                               }`}>{p.status}</span>
 
-                              {/* Card 3-Dot Menu */}
                               <button
                                 onClick={() => setCardMenuId(cardMenuId === p.pickupId ? null : p.pickupId)}
                                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
@@ -827,7 +932,7 @@ export default function App() {
                         {p.status === 'CLAIMED' && (
                           <div className="flex gap-2 items-center pt-1">
                             {shelters.length === 0 ? (
-                              <button onClick={() => setTab('shelters')} className="w-full py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
+                              <button onClick={() => navigate({ tab: 'shelters' })} className="w-full py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
                                 + Register a Shelter First to Deliver
                               </button>
                             ) : (
@@ -857,10 +962,14 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 2: DONATE */}
             {tab === 'donate' && (
               <form onSubmit={handleCreatePickup} className="max-w-lg p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2"><HeartHandshake className="w-5 h-5 text-sky-600" /> List a Winter Donation</h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2"><HeartHandshake className="w-5 h-5 text-sky-600" /> List a Winter Donation</h2>
+                  <button type="button" onClick={() => navigate({ tab: 'board' })} className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
+                    <ArrowLeft className="w-3.5 h-3.5" /> Back
+                  </button>
+                </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-600">Pickup Area / Landmark</label>
                   <input required placeholder="e.g., Rohini Sector 7, Metro Gate 2" value={donorForm.area} onChange={e => setDonorForm({ ...donorForm, area: e.target.value })} className="w-full mt-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
@@ -890,7 +999,6 @@ export default function App() {
               </form>
             )}
 
-            {/* TAB 3: REAL SHELTERS + REGISTER FORM */}
             {tab === 'shelters' && (
               <div className="space-y-6">
                 <form onSubmit={handleCreateShelter} className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
@@ -949,7 +1057,6 @@ export default function App() {
             )}
           </div>
 
-          {/* Single Clean Right Sidebar: Activity Log Only */}
           <aside className="lg:col-span-3">
             <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 sticky top-20">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
@@ -971,25 +1078,23 @@ export default function App() {
         </main>
       </div>
 
-      {/* Single Clean Footer */}
       <footer className="border-t border-slate-200 bg-white py-4 px-6 mt-8">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>BlanketRun Relief Platform</span>
           <div className="flex gap-5 font-medium">
-            <button onClick={() => setInfoPage('how')} className="hover:text-sky-600">How It Works</button>
-            <button onClick={() => setInfoPage('about')} className="hover:text-sky-600">About Us</button>
-            <button onClick={() => setInfoPage('privacy')} className="hover:text-sky-600">Privacy Policy</button>
+            <button onClick={() => navigate({ infoPage: 'how' })} className="hover:text-sky-600">How It Works</button>
+            <button onClick={() => navigate({ infoPage: 'about' })} className="hover:text-sky-600">About Us</button>
+            <button onClick={() => navigate({ infoPage: 'privacy' })} className="hover:text-sky-600">Privacy Policy</button>
           </div>
         </div>
       </footer>
 
-      {/* Settings Modal */}
       {showSettings && (
         <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-md p-6 rounded-2xl bg-white border border-slate-200 shadow-2xl space-y-5">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2"><Settings className="w-4 h-4 text-sky-600" /> Account & Settings</h2>
-              <button onClick={() => setShowSettings(false)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+              <button onClick={closeOverlay} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
@@ -1034,13 +1139,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Architecture Modal */}
       {showArchModal && (
         <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-lg p-6 rounded-2xl bg-white border border-slate-200 shadow-2xl space-y-4">
             <div className="flex justify-between items-center">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2"><Server className="w-4 h-4 text-sky-600" /> AWS Cloud Architecture</h2>
-              <button onClick={() => setShowArchModal(false)} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
+              <button onClick={closeOverlay} className="text-slate-400 hover:text-slate-700"><X className="w-5 h-5" /></button>
             </div>
             <div className="space-y-2.5 text-xs text-slate-600">
               <div className="p-3 rounded-xl bg-sky-50 border border-sky-100">
