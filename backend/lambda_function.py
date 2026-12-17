@@ -37,27 +37,27 @@ def sanitize_pickup(item, viewer_email):
     claimer_email = item.get('claimedByEmail', '')
     is_owner = bool(viewer_email and donor_email == viewer_email)
     is_claimer = bool(viewer_email and claimer_email == viewer_email)
-    can_see_private = is_owner or is_claimer
     status = item.get('status', 'AVAILABLE')
 
-    # Contact info is shared with claimer ONLY after they claim it (or to owner)
-    show_contact = is_owner or (is_claimer and status in ('CLAIMED', 'DELIVERED'))
+    # Full address, phone & PIN are hidden from public and ONLY revealed to owner or assigned volunteer!
+    show_private = is_owner or (is_claimer and status in ('CLAIMED', 'DELIVERED'))
 
     return {
         'pickupId': item.get('pickupId'),
         'area': item.get('area'),
+        'fullAddress': item.get('fullAddress', '') if show_private else '',
+        'donorPhone': item.get('donorPhone', '') if show_private else '',
+        'donorEmail': donor_email if show_private else '',
         'itemsSummary': item.get('itemsSummary'),
         'blanketCount': item.get('blanketCount', 1),
         'status': status,
         'donorName': item.get('donorName', 'Donor'),
-        'donorEmail': donor_email if show_contact else '',
-        'contactNote': item.get('contactNote', '') if show_contact else '',
-        'claimedBy': item.get('claimedBy', '') if can_see_private else '',
-        'claimedByEmail': claimer_email if can_see_private else '',
+        'claimedBy': item.get('claimedBy', '') if show_private else '',
+        'claimedByEmail': claimer_email if show_private else '',
         'targetShelter': item.get('targetShelter', ''),
         'photoUrl': item.get('photoUrl', ''),
         'createdAt': item.get('createdAt', 0),
-        'handoffPin': item.get('handoffPin', '') if can_see_private else '',
+        'handoffPin': item.get('handoffPin', '') if show_private else '',
         'isOwner': is_owner,
         'isClaimer': is_claimer
     }
@@ -106,8 +106,9 @@ def lambda_handler(event, context):
                 'pickupId': 'pk-' + str(uuid.uuid4())[:6],
                 'donorName': body.get('donorName', 'Donor'),
                 'donorEmail': actor_email,
-                'contactNote': body.get('contactNote', ''),
+                'donorPhone': body.get('donorPhone', ''),
                 'area': body['area'],
+                'fullAddress': body.get('fullAddress', ''),
                 'itemsSummary': body['itemsSummary'],
                 'blanketCount': int(body.get('blanketCount', 1)),
                 'status': 'AVAILABLE',
@@ -148,7 +149,7 @@ def lambda_handler(event, context):
                 )
                 pin = res.get('Attributes', {}).get('handoffPin', '')
                 return respond(200, {
-                    'message': f'Pickup claimed! Share Handoff PIN {pin} with the donor.',
+                    'message': f'Pickup claimed! Address & Phone unlocked in My Deliveries (PIN: {pin}).',
                     'code': 'LOCK_ACQUIRED',
                     'handoffPin': pin
                 })
@@ -186,6 +187,7 @@ def lambda_handler(event, context):
                 'shelterId': 'sh-' + str(uuid.uuid4())[:6],
                 'name': body['name'],
                 'area': body['area'],
+                'address': body.get('address', ''),
                 'needed': needed,
                 'fulfilled': 0,
                 'urgency': body.get('urgency', 'HIGH'),

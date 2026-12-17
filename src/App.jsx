@@ -5,7 +5,7 @@ import {
   Search, Download, ShieldCheck, MapPin, Clock,
   HelpCircle, Info, Lock, Camera, KeyRound, MoreVertical, Settings, Trash2, Copy,
   Eye, EyeOff, ArrowLeft, MailCheck, ArrowRight, Building2, Gift, ClipboardCheck,
-  Menu, PanelLeftClose
+  Menu, PanelLeftClose, Phone, Navigation
 } from 'lucide-react';
 import {
   auth, googleProvider, isFirebaseConfigured,
@@ -26,6 +26,10 @@ function GoogleIcon() {
       <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
     </svg>
   );
+}
+
+function mapsUrl(query) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
 function timeAgo(ts) {
@@ -58,17 +62,17 @@ function InfoModal({ infoPage, onClose }) {
             <div className="p-5 rounded-2xl bg-sky-50 border border-sky-100 space-y-2">
               <span className="text-xs font-bold text-sky-700 uppercase">Step 01</span>
               <h3 className="font-bold text-slate-900 text-base">List a Bundle</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Publish pickup area, blanket quantity, and optional photo. Your private 4-digit Handoff PIN stays visible only to you and the assigned volunteer.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Enter area, full pickup address, and phone. Exact address, phone, and PIN stay hidden until claimed.</p>
             </div>
             <div className="p-5 rounded-2xl bg-amber-50 border border-amber-100 space-y-2">
               <span className="text-xs font-bold text-amber-700 uppercase">Step 02</span>
-              <h3 className="font-bold text-slate-900 text-base">Claim Safely</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Only one volunteer can claim an available pickup, and donors cannot claim their own listings.</p>
+              <h3 className="font-bold text-slate-900 text-base">Claim & Navigate</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">Volunteer claims the bundle, unlocking full pickup address, 1-click Google Maps route, and donor phone.</p>
             </div>
             <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-100 space-y-2">
               <span className="text-xs font-bold text-emerald-700 uppercase">Step 03</span>
               <h3 className="font-bold text-slate-900 text-base">Shelter Sync</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Deliver to a registered night shelter and update its fulfilled inventory automatically.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Navigate to the nearest priority shelter via Google Maps and confirm delivery to update stock live.</p>
             </div>
           </div>
         )}
@@ -79,7 +83,7 @@ function InfoModal({ infoPage, onClose }) {
               <strong className="text-slate-900">BlanketRun</strong> is a winter relief coordination platform built to connect generous donors, field volunteers, and local night shelters with real-time transparency and privacy.
             </p>
             <p>
-              Each user sees only public available pickups along with their own private donations and assigned deliveries?keeping donor details and handoff PINs secure.
+              Public listings only display general neighborhood areas. Exact pickup addresses, phone numbers, and 4-digit Handoff PINs are unlocked exclusively for the assigned volunteer.
             </p>
           </div>
         )}
@@ -88,16 +92,12 @@ function InfoModal({ infoPage, onClose }) {
           <div className="space-y-4 text-sm leading-relaxed text-slate-600">
             <p className="text-xs text-slate-400">Effective Date: December 2026</p>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">1. Verified Account & Role Privacy</h3>
-              <p>Authentication requires a verified Google or Email account. Your email, private handoff PINs, and personal claims are never exposed to unrelated users.</p>
+              <h3 className="font-bold text-slate-900 text-base">1. Address & Contact Protection</h3>
+              <p>Exact pickup addresses, phone numbers, and handoff PINs are masked on public endpoints and shared only after a verified volunteer claims the pickup.</p>
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">2. Secure Storage & Auto-Backup</h3>
-              <p>Operational records are encrypted in transit and stored securely in the cloud, with automatic local caching solely for offline resilience.</p>
-            </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-base">3. Zero Third-Party Sharing</h3>
-              <p>User information is never sold or shared with third-party advertisers.</p>
+              <h3 className="font-bold text-slate-900 text-base">2. Verified Accounts</h3>
+              <p>Authentication requires a verified Google or Email account. User details are never sold or shared with third-party advertisers.</p>
             </div>
           </div>
         )}
@@ -151,8 +151,8 @@ export default function App() {
     }
   });
 
-  const [donorForm, setDonorForm] = useState({ area: '', itemsSummary: '', blanketCount: 5, contactNote: '' });
-  const [shelterForm, setShelterForm] = useState({ name: '', area: '', needed: 25, urgency: 'HIGH' });
+  const [donorForm, setDonorForm] = useState({ area: '', fullAddress: '', donorPhone: '', itemsSummary: '', blanketCount: 5 });
+  const [shelterForm, setShelterForm] = useState({ name: '', area: '', address: '', needed: 25, urgency: 'HIGH' });
   const [photoFile, setPhotoFile] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deliverTarget, setDeliverTarget] = useState({});
@@ -355,7 +355,7 @@ export default function App() {
     });
     if (ok) {
       showToast(data.message);
-      setDonorForm({ area: settings.defaultArea || '', itemsSummary: '', blanketCount: 5, contactNote: '' });
+      setDonorForm({ area: settings.defaultArea || '', fullAddress: '', donorPhone: '', itemsSummary: '', blanketCount: 5 });
       setPhotoFile(null);
       navigate({ tab: 'my-donations' });
       fetchData();
@@ -412,7 +412,7 @@ export default function App() {
     const { ok, data } = await postAction({ action: 'create_shelter', ...shelterForm });
     if (ok) {
       showToast(data.message);
-      setShelterForm({ name: '', area: '', needed: 25, urgency: 'HIGH' });
+      setShelterForm({ name: '', area: '', address: '', needed: 25, urgency: 'HIGH' });
       fetchData();
     } else showToast(data.error, 'error');
   };
@@ -572,7 +572,7 @@ export default function App() {
               </h1>
 
               <p className="text-slate-600 text-lg sm:text-xl max-w-2xl leading-relaxed">
-                Connect warm blanket donations with verified field volunteers and night shelters in real time - zero duplicate donor calls, private handoff PINs, and live shelter inventory.
+                Connect warm blanket donations with verified field volunteers and night shelters using Google Maps routing, private pickup addresses, and live shelter stock sync.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
@@ -585,10 +585,10 @@ export default function App() {
                 </div>
                 <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                    <Camera className="w-5 h-5" />
+                    <Navigation className="w-5 h-5" />
                   </div>
-                  <h3 className="text-sm font-bold text-slate-900">Private Handoffs</h3>
-                  <p className="text-xs text-slate-500 leading-relaxed">Donor details and 4-digit Handoff PINs are shared only with the assigned volunteer.</p>
+                  <h3 className="text-sm font-bold text-slate-900">Maps & Contact</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">Full address, phone, and Google Maps route unlock only for the assigned volunteer.</p>
                 </div>
                 <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -751,7 +751,7 @@ export default function App() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">Donors List a Bundle</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Share pickup location, blanket count, and an optional bundle photo. A unique 4-digit Handoff PIN is created privately for safe handovers.
+                  Share pickup area, exact address, phone, and blanket count. Exact address and phone stay private until a volunteer accepts.
                 </p>
               </div>
 
@@ -760,9 +760,9 @@ export default function App() {
                   <span className="text-3xl font-black text-amber-100 bg-amber-500 px-3.5 py-1.5 rounded-2xl">02</span>
                   <Zap className="w-7 h-7 text-amber-500" />
                 </div>
-                <h3 className="text-xl font-bold text-slate-900">Volunteers Claim Safely</h3>
+                <h3 className="text-xl font-bold text-slate-900">Volunteers Claim & Navigate</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Atomic locking guarantees only one volunteer claims an available bundle, eliminating double calls and wasted travel.
+                  Atomic locking assigns one volunteer, instantly unlocking exact address, 1-click Google Maps directions, and donor contact.
                 </p>
               </div>
 
@@ -773,7 +773,7 @@ export default function App() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">Shelters Receive & Sync</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Deliver directly to the highest-priority night shelter. Remaining blanket needs recalculate automatically across the network.
+                  Use Google Maps to reach the highest-priority night shelter. Remaining blanket needs recalculate automatically.
                 </p>
               </div>
             </div>
@@ -794,7 +794,7 @@ export default function App() {
                 <h3 className="text-lg font-bold text-slate-900">Trackable Giving</h3>
                 <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
                   <li>List blankets or winter jackets in under 30 seconds</li>
-                  <li>Manage your listings privately in My Donations</li>
+                  <li>Exact address & phone stay hidden from strangers</li>
                   <li>Verify volunteer pickup using your 4-digit Handoff PIN</li>
                 </ul>
               </div>
@@ -804,7 +804,7 @@ export default function App() {
                 <h3 className="text-lg font-bold text-slate-900">Zero Wasted Trips</h3>
                 <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
                   <li>Claim available bundles with instant cloud locking</li>
-                  <li>Track active pickups in your private My Deliveries tab</li>
+                  <li>1-click Google Maps route & Call Donor after claim</li>
                   <li>See recommended high-urgency shelters automatically</li>
                 </ul>
               </div>
@@ -813,7 +813,7 @@ export default function App() {
                 <span className="inline-block text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">For Shelters</span>
                 <h3 className="text-lg font-bold text-slate-900">Live Stock Accuracy</h3>
                 <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
-                  <li>Register your Rain Basera and set blanket goals</li>
+                  <li>Register your Rain Basera with Maps location</li>
                   <li>Update urgent requirements mid-drive anytime</li>
                   <li>Watch fulfilled counts increment automatically on delivery</li>
                 </ul>
@@ -829,15 +829,15 @@ export default function App() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-                <h3 className="font-bold text-base text-slate-900">How are duplicate donor calls prevented?</h3>
+                <h3 className="font-bold text-base text-slate-900">How do volunteers find my exact pickup address?</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  When a volunteer clicks Claim Pickup, a conditional lock marks the bundle as claimed atomically. Any second concurrent request is immediately rejected.
+                  Only the general neighborhood shows on the public board. As soon as one volunteer claims your bundle, your full address, phone, and Google Maps link unlock for them.
                 </p>
               </div>
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-                <h3 className="font-bold text-base text-slate-900">Are my donation details private?</h3>
+                <h3 className="font-bold text-base text-slate-900">How are duplicate donor calls prevented?</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Yes. Only available bundles appear on the public board (without email or PIN). Your secret Handoff PIN is visible only to you and the volunteer who claims it.
+                  When a volunteer clicks Claim Pickup, a conditional lock marks the bundle as claimed atomically. Any second concurrent request is immediately rejected.
                 </p>
               </div>
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
@@ -898,11 +898,11 @@ export default function App() {
     tab === 'donate' ? 'Post a New Donation' : 'Night Shelters';
 
   const pageDesc =
-    tab === 'available' ? 'Open bundles ready to be claimed by a volunteer. Donor contact and PIN stay hidden until claimed.' :
-    tab === 'my-donations' ? 'Track your listed donations, view your private 4-digit Handoff PIN, or manage your listings.' :
-    tab === 'my-claims' ? 'Pickups you have claimed. Deliver to a recommended shelter to update stock.' :
-    tab === 'donate' ? 'Share a collection landmark and item count. A private Handoff PIN is generated for you.' :
-    'Monitor registered night shelter shortfalls and update urgent winter needs.';
+    tab === 'available' ? 'Open bundles ready to be claimed by a volunteer. Exact address, phone, and PIN unlock after claiming.' :
+    tab === 'my-donations' ? 'Track your listed donations, view your private 4-digit Handoff PIN, or see who claimed your bundle.' :
+    tab === 'my-claims' ? 'Pickups you claimed. Navigate with Google Maps, pick up from the donor, and deliver to a shelter.' :
+    tab === 'donate' ? 'Provide pickup address and phone (kept private until a volunteer accepts your bundle).' :
+    'Monitor registered night shelters, open directions in Google Maps, and update winter blanket needs.';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
@@ -917,7 +917,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Backdrop when sidebar open on mobile */}
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -925,7 +924,6 @@ export default function App() {
         />
       )}
 
-      {/* Hideable / Collapsible Left Sidebar */}
       {sidebarOpen && (
         <aside className="fixed lg:sticky top-0 left-0 h-screen w-72 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 z-50 shadow-2xl lg:shadow-none">
           <div>
@@ -991,19 +989,17 @@ export default function App() {
         </aside>
       )}
 
-      {/* Main Content Wrapper */}
       <div className="flex-1 flex flex-col justify-between min-w-0">
         <div>
-          {/* Clean Top Bar (Always accessible, no duplicated sidebar buttons) */}
           <header className="bg-white/90 backdrop-blur-xl border-b border-slate-200 sticky top-0 z-30">
             <div className="max-w-6xl mx-auto px-5 sm:px-10 py-3.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => setSidebarOpen(!sidebarOpen)}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition flex items-center gap-1.5 text-xs font-bold"
                   title={sidebarOpen ? 'Hide Sidebar' : 'Show Navigation Sidebar'}
                 >
-                  <span className="flex items-center gap-1.5 text-xs font-bold"><Menu className="w-4 h-4" /> Menu</span>
+                  <Menu className="w-4 h-4" /> Menu
                 </button>
                 {!sidebarOpen && (
                   <div className="flex items-center gap-2.5">
@@ -1078,6 +1074,7 @@ export default function App() {
               <p className="text-sm text-slate-500 mt-1">{pageDesc}</p>
             </div>
 
+            {/* Clickable Stats Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <button onClick={() => navigate({ tab: 'available' })} className="text-left p-5 rounded-2xl bg-white border border-slate-200 hover:border-sky-300 hover:shadow-md shadow-sm flex items-center justify-between transition cursor-pointer">
                 <div>
@@ -1217,28 +1214,44 @@ export default function App() {
                             {(p.isOwner || p.isClaimer) && <> | Donor: <span className="font-semibold text-slate-700">{p.donorName}</span></>}
                           </p>
 
+                          {/* Private Address, Google Maps, Phone & PIN (Shown ONLY to Owner or Assigned Volunteer!) */}
                           {(p.isOwner || p.isClaimer) && (
-                            <div className="flex flex-wrap gap-2 mt-3">
-                              {p.handoffPin && (
-                                <span className="text-xs font-mono font-bold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 border border-slate-200">
-                                  <KeyRound className="w-3.5 h-3.5 text-sky-600" /> Private PIN: {p.handoffPin}
-                                </span>
+                            <div className="mt-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+                              {p.fullAddress && (
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-slate-700 font-medium">
+                                    <strong className="text-slate-900">Pickup Address:</strong> {p.fullAddress}
+                                  </p>
+                                  <a
+                                    href={mapsUrl(`${p.fullAddress}, ${p.area}`)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold"
+                                  >
+                                    <Navigation className="w-3 h-3" /> Maps
+                                  </a>
+                                </div>
                               )}
-                              {p.claimedBy && (
-                                <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                                  Volunteer: {p.claimedBy}{p.claimedByEmail ? ` (${p.claimedByEmail})` : ''}
-                                </span>
-                              )}
-                              {p.isClaimer && (p.donorEmail || p.contactNote) && (
-                                <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                                  Donor Contact: {p.contactNote || p.donorEmail}
-                                </span>
-                              )}
-                              {p.targetShelter && (
-                                <span className="text-xs font-semibold text-sky-800 bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
-                                  Delivered to: {p.targetShelter}
-                                </span>
-                              )}
+                              <div className="flex flex-wrap gap-2">
+                                {p.donorPhone && (
+                                  <a
+                                    href={`tel:${p.donorPhone}`}
+                                    className="font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1"
+                                  >
+                                    <Phone className="w-3 h-3" /> {p.donorPhone}
+                                  </a>
+                                )}
+                                {p.handoffPin && (
+                                  <span className="font-mono font-bold text-slate-800 bg-white px-2.5 py-1 rounded-lg inline-flex items-center gap-1 border border-slate-200">
+                                    <KeyRound className="w-3 h-3 text-sky-600" /> PIN: {p.handoffPin}
+                                  </span>
+                                )}
+                                {p.claimedBy && (
+                                  <span className="font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                                    Volunteer: {p.claimedBy}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1296,21 +1309,29 @@ export default function App() {
                     <ArrowLeft className="w-4 h-4" /> Back
                   </button>
                 </div>
-                <div>
-                  <label className="text-sm font-semibold text-slate-700">Pickup Area / Public Landmark</label>
-                  <input required placeholder="e.g., Rohini Sector 7, Metro Gate 2" value={donorForm.area} onChange={e => setDonorForm({ ...donorForm, area: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-sm font-semibold text-slate-700">Area / Neighborhood (Public)</label>
+                    <input required placeholder="e.g., Saket, South Delhi" value={donorForm.area} onChange={e => setDonorForm({ ...donorForm, area: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-sm font-semibold text-slate-700">Contact Phone (Private)</label>
+                    <input type="tel" required placeholder="e.g., +91 9876543210" value={donorForm.donorPhone} onChange={e => setDonorForm({ ...donorForm, donorPhone: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                  </div>
                 </div>
                 <div>
-                  <label className="text-sm font-semibold text-slate-700">Items Description</label>
-                  <input required placeholder="e.g., 10 Heavy Woollen Blankets" value={donorForm.itemsSummary} onChange={e => setDonorForm({ ...donorForm, itemsSummary: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                  <label className="text-sm font-semibold text-slate-700">Full Pickup Address (Hidden until claimed)</label>
+                  <input required placeholder="e.g., House 24, Block J, Near Saket Metro Gate 2" value={donorForm.fullAddress} onChange={e => setDonorForm({ ...donorForm, fullAddress: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
                 </div>
-                <div>
-                  <label className="text-sm font-semibold text-slate-700">Total Unit Count</label>
-                  <input type="number" min="1" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-slate-700">Private Pickup Contact / Timing Note (Hidden until claimed)</label>
-                  <input placeholder="e.g., Phone or best pickup time (only visible to assigned volunteer)" value={donorForm.contactNote} onChange={e => setDonorForm({ ...donorForm, contactNote: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="text-sm font-semibold text-slate-700">Items Description</label>
+                    <input required placeholder="e.g., 10 Heavy Woollen Blankets" value={donorForm.itemsSummary} onChange={e => setDonorForm({ ...donorForm, itemsSummary: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-sm font-semibold text-slate-700">Unit Count</label>
+                    <input type="number" min="1" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                  </div>
                 </div>
                 <div>
                   <label className="text-sm font-semibold text-slate-700 flex items-center gap-2">
@@ -1331,7 +1352,7 @@ export default function App() {
 
             {tab === 'shelters' && (
               <div className="space-y-6">
-                <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-5 gap-4 items-end">
+                <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-6 gap-4 items-end">
                   <div className="sm:col-span-2">
                     <label className="text-xs font-semibold text-slate-700">Shelter Name</label>
                     <input required placeholder="e.g., Yamuna Bazar Night Shelter" value={shelterForm.name} onChange={e => setShelterForm({ ...shelterForm, name: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
@@ -1339,6 +1360,10 @@ export default function App() {
                   <div>
                     <label className="text-xs font-semibold text-slate-700">Area / Zone</label>
                     <input required placeholder="e.g., North Delhi" value={shelterForm.area} onChange={e => setShelterForm({ ...shelterForm, area: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700">Full Address</label>
+                    <input placeholder="e.g., Ring Road Gate 1" value={shelterForm.address} onChange={e => setShelterForm({ ...shelterForm, address: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-700">Units Needed</label>
@@ -1362,7 +1387,7 @@ export default function App() {
                           <div className="flex justify-between items-start gap-2">
                             <div>
                               <h3 className="font-bold text-base text-slate-900">{s.name}</h3>
-                              <p className="text-xs text-slate-500 mt-0.5">{s.area}</p>
+                              <p className="text-xs text-slate-500 mt-0.5">{s.address ? `${s.address}, ${s.area}` : s.area}</p>
                             </div>
                             <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">{s.urgency}</span>
                           </div>
@@ -1375,9 +1400,19 @@ export default function App() {
                               <div className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all" style={{ width: `${pct}%` }} />
                             </div>
                           </div>
-                          <button onClick={() => handleShelterUpdate(s)} className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
-                            Update Need
-                          </button>
+                          <div className="flex gap-2">
+                            <a
+                              href={mapsUrl(`${s.name}, ${s.address || ''} ${s.area}`)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="py-2.5 px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                            >
+                              <Navigation className="w-3.5 h-3.5" /> Maps
+                            </a>
+                            <button onClick={() => handleShelterUpdate(s)} className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                              Update Need
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -1467,4 +1502,3 @@ export default function App() {
     </div>
   );
 }
-
