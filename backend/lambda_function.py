@@ -57,8 +57,9 @@ def sanitize_pickup(item, viewer_email):
         'claimedByEmail': claimer_email if show_private else '',
         'targetShelter': item.get('targetShelter', ''),
         'photoUrl': item.get('photoUrl', ''),
+        'deliveryPhotoUrl': item.get('deliveryPhotoUrl', '') if show_private else '',
         'createdAt': item.get('createdAt', 0),
-        'handoffPin': item.get('handoffPin', '') if show_private else '',
+        'handoffPin': item.get('handoffPin', '') if is_owner else '',
         'isOwner': is_owner,
         'isClaimer': is_claimer
     }
@@ -127,10 +128,11 @@ def lambda_handler(event, context):
                 'targetShelter': '',
                 'handoffPin': pin,
                 'photoUrl': body.get('photoUrl', ''),
+                'deliveryPhotoUrl': '',
                 'createdAt': int(time.time())
             }
             pickups_table.put_item(Item=item)
-            return respond(200, {'message': f'Donation published! Private Handoff PIN: {pin}'})
+            return respond(200, {'message': f'Donation published! Your private OTP PIN: {pin}'})
 
         if action == 'delete_pickup':
             res = pickups_table.get_item(Key={'pickupId': body['pickupId']})
@@ -145,7 +147,7 @@ def lambda_handler(event, context):
         if action == 'claim_pickup':
             volunteer = body.get('volunteerName') or actor_email or 'Volunteer'
             try:
-                res = pickups_table.update_item(
+                pickups_table.update_item(
                     Key={'pickupId': body['pickupId']},
                     UpdateExpression="SET #s = :claimed, claimedBy = :vol, claimedByEmail = :vem",
                     ConditionExpression=Attr('status').eq('AVAILABLE') & Attr('donorEmail').ne(actor_email),
@@ -154,14 +156,11 @@ def lambda_handler(event, context):
                         ':claimed': 'CLAIMED',
                         ':vol': volunteer,
                         ':vem': actor_email
-                    },
-                    ReturnValues='ALL_NEW'
+                    }
                 )
-                pin = res.get('Attributes', {}).get('handoffPin', '')
                 return respond(200, {
-                    'message': f'Pickup claimed! Address & Phone unlocked in My Deliveries (PIN: {pin}).',
-                    'code': 'LOCK_ACQUIRED',
-                    'handoffPin': pin
+                    'message': 'Pickup claimed! Ask the donor for their 4-digit OTP PIN at handoff.',
+                    'code': 'LOCK_ACQUIRED'
                 })
             except Exception:
                 return respond(409, {
@@ -172,13 +171,32 @@ def lambda_handler(event, context):
         if action == 'deliver_pickup':
             pickup_id = body['pickupId']
             shelter_id = body['shelterId']
+            entered_pin = str(body.get('handoffPin', '')).strip()
+            delivery_photo = body.get('deliveryPhotoUrl', '')
+
+            existing_res = pickups_table.get_item(Key={'pickupId': pickup_id})
+            existing = existing_res.get('Item')
+            if not existing:
+                return respond(404, {'error': 'Pickup not found.'})
+            if existing.get('claimedByEmail') and actor_email and existing.get('claimedByEmail') != actor_email:
+                return respond(403, {'error': 'Only the assigned volunteer can complete this delivery.'})
+
+            expected_pin = str(existing.get('handoffPin', '')).strip()
+            if expected_pin and entered_pin != expected_pin:
+                return respond(403, {'error': 'Invalid 4-digit OTP PIN! Please confirm the PIN with the donor.'})
+
             try:
                 res = pickups_table.update_item(
                     Key={'pickupId': pickup_id},
-                    UpdateExpression="SET #s = :del, targetShelter = :sh",
+                    UpdateExpression="SET #s = :del, targetShelter = :sh, deliveryPhotoUrl = :dp, deliveredAt = :dt",
                     ConditionExpression=Attr('status').eq('CLAIMED'),
                     ExpressionAttributeNames={'#s': 'status'},
-                    ExpressionAttributeValues={':del': 'DELIVERED', ':sh': shelter_id},
+                    ExpressionAttributeValues={
+                        ':del': 'DELIVERED',
+                        ':sh': shelter_id,
+                        ':dp': delivery_photo,
+                        ':dt': int(time.time())
+                    },
                     ReturnValues='ALL_NEW'
                 )
                 qty = int(res['Attributes'].get('blanketCount', 1))
@@ -187,7 +205,7 @@ def lambda_handler(event, context):
                     UpdateExpression="SET fulfilled = fulfilled + :q",
                     ExpressionAttributeValues={':q': qty}
                 )
-                return respond(200, {'message': f'Delivered {qty} units and updated shelter inventory.'})
+                return respond(200, {'message': f'OTP Verified! Delivered {qty} units and updated shelter inventory.'})
             except Exception:
                 return respond(409, {'error': 'Pickup must be CLAIMED before delivery.'})
 

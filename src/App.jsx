@@ -94,7 +94,7 @@ function InfoModal({ infoPage, onClose }) {
             <div className="p-5 rounded-2xl bg-sky-50 border border-sky-100 space-y-2">
               <span className="text-xs font-bold text-sky-700 uppercase">Step 01</span>
               <h3 className="font-bold text-slate-900 text-base">List a Bundle</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Enter pickup area, address (or Live GPS), and mobile number. Exact address, phone, and PIN stay hidden until claimed.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Enter pickup area, address (or Live GPS), and mobile number. Only you see the 4-digit OTP PIN.</p>
             </div>
             <div className="p-5 rounded-2xl bg-amber-50 border border-amber-100 space-y-2">
               <span className="text-xs font-bold text-amber-700 uppercase">Step 02</span>
@@ -103,8 +103,8 @@ function InfoModal({ infoPage, onClose }) {
             </div>
             <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-100 space-y-2">
               <span className="text-xs font-bold text-emerald-700 uppercase">Step 03</span>
-              <h3 className="font-bold text-slate-900 text-base">Shelter Sync</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Navigate to the highest-priority night shelter via Google Maps and confirm delivery to update stock live.</p>
+              <h3 className="font-bold text-slate-900 text-base">OTP Verified Delivery</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">Volunteer enters the donor's 4-digit OTP PIN and optionally uploads shelter photo proof to update stock live.</p>
             </div>
           </div>
         )}
@@ -115,7 +115,7 @@ function InfoModal({ infoPage, onClose }) {
               <strong className="text-slate-900">BlanketRun</strong> is a winter relief coordination platform built to connect generous donors, field volunteers, and local night shelters with real-time transparency and privacy.
             </p>
             <p>
-              Public listings only display general neighborhood areas. Exact pickup addresses, GPS pins, phone numbers, and 4-digit Handoff PINs are unlocked exclusively for the assigned volunteer.
+              Public listings only display general neighborhood areas. Exact pickup addresses, GPS pins, phone numbers, and 4-digit OTP handoff verification keep every donation accountable.
             </p>
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
               <strong className="text-slate-900">Cloud Infrastructure:</strong> Hosted on AWS Amplify with serverless AWS Lambda (Python 3.12), Amazon DynamoDB atomic locking, Amazon S3 pre-signed photo uploads, Amazon CloudWatch logs, and Firebase Authentication.
@@ -127,8 +127,8 @@ function InfoModal({ infoPage, onClose }) {
           <div className="space-y-4 text-sm leading-relaxed text-slate-600">
             <p className="text-xs text-slate-400">Effective Date: December 2026</p>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">1. Address, GPS & Contact Protection</h3>
-              <p>Exact pickup addresses, GPS coordinates, phone numbers, and handoff PINs are masked on public endpoints and shared only after a verified volunteer claims the pickup.</p>
+              <h3 className="font-bold text-slate-900 text-base">1. Address, GPS & OTP Protection</h3>
+              <p>Exact pickup addresses, GPS coordinates, and phone numbers are masked publicly and shared only with the assigned volunteer. Your 4-digit OTP PIN stays private to you until handoff.</p>
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-base">2. Verified Accounts</h3>
@@ -192,6 +192,9 @@ export default function App() {
   const [photoFile, setPhotoFile] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [deliverTarget, setDeliverTarget] = useState({});
+  const [deliverPin, setDeliverPin] = useState({});
+  const [deliverPhoto, setDeliverPhoto] = useState({});
+  const [deliveringId, setDeliveringId] = useState('');
 
   const navigate = (patch) => {
     const next = {
@@ -395,6 +398,23 @@ export default function App() {
     return { ok: res.ok, status: res.status, ms: Math.round(performance.now() - t0), data };
   };
 
+  const uploadToS3 = async (file) => {
+    const { ok, data } = await postAction({
+      action: 'get_upload_url',
+      fileName: file.name,
+      contentType: file.type || 'image/jpeg'
+    });
+    if (ok && data.uploadUrl) {
+      const putRes = await fetch(data.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type || 'image/jpeg' },
+        body: file
+      });
+      if (putRes.ok) return data.publicUrl;
+    }
+    return '';
+  };
+
   const handleCreatePickup = async (e) => {
     e.preventDefault();
     let phoneDigits = donorForm.donorPhone.replace(/\D/g, '');
@@ -407,19 +427,7 @@ export default function App() {
     if (photoFile) {
       setUploadingPhoto(true);
       try {
-        const { ok, data } = await postAction({
-          action: 'get_upload_url',
-          fileName: photoFile.name,
-          contentType: photoFile.type || 'image/jpeg'
-        });
-        if (ok && data.uploadUrl) {
-          const putRes = await fetch(data.uploadUrl, {
-            method: 'PUT',
-            headers: { 'Content-Type': photoFile.type || 'image/jpeg' },
-            body: photoFile
-          });
-          if (putRes.ok) photoUrl = data.publicUrl;
-        }
+        photoUrl = await uploadToS3(photoFile);
       } catch {
         showToast('Photo upload failed, continuing without photo', 'error');
       }
@@ -482,9 +490,37 @@ export default function App() {
   const handleDeliver = async (pickupId) => {
     const shelterId = deliverTarget[pickupId] || topPriorityShelterId || shelters[0]?.shelterId;
     if (!shelterId) return showToast('Register a shelter in Night Shelters first.', 'error');
-    const { ok, data } = await postAction({ action: 'deliver_pickup', pickupId, shelterId, userEmail: user.email });
+    const pin = (deliverPin[pickupId] || '').trim();
+    if (!/^\d{4}$/.test(pin)) {
+      return showToast('Enter the 4-digit OTP PIN from the donor to verify delivery.', 'error');
+    }
+
+    setDeliveringId(pickupId);
+    let deliveryPhotoUrl = '';
+    const dFile = deliverPhoto[pickupId];
+    if (dFile) {
+      try {
+        deliveryPhotoUrl = await uploadToS3(dFile);
+      } catch {
+        showToast('Delivery photo skipped, verifying OTP...', 'error');
+      }
+    }
+
+    const { ok, data } = await postAction({
+      action: 'deliver_pickup',
+      pickupId,
+      shelterId,
+      handoffPin: pin,
+      deliveryPhotoUrl,
+      userEmail: user.email
+    });
+    setDeliveringId('');
     showToast(ok ? data.message : data.error, ok ? 'success' : 'error');
-    fetchData();
+    if (ok) {
+      setDeliverPin(prev => ({ ...prev, [pickupId]: '' }));
+      setDeliverPhoto(prev => ({ ...prev, [pickupId]: null }));
+      fetchData();
+    }
   };
 
   const handleCreateShelter = async (e) => {
@@ -654,7 +690,7 @@ export default function App() {
               </h1>
 
               <p className="text-slate-600 text-lg sm:text-xl max-w-2xl leading-relaxed">
-                Connect warm blanket donations with verified field volunteers and night shelters using live GPS pickup pinning, Google Maps routing, and live shelter stock sync.
+                Connect warm blanket donations with verified field volunteers and night shelters using live GPS pickup pinning, OTP-verified handoffs, and live shelter stock sync.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
@@ -667,17 +703,17 @@ export default function App() {
                 </div>
                 <div className="p-5 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900">OTP & Photo Proof</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">4-digit donor OTP verification and cloud photo proof confirm every real delivery.</p>
+                </div>
+                <div className="p-5 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
+                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
                     <Navigation className="w-5 h-5" />
                   </div>
                   <h3 className="text-sm font-bold text-slate-900">Live GPS & Maps</h3>
                   <p className="text-xs text-slate-500 leading-relaxed">Exact address, phone, and Google Maps pin unlock only for the assigned volunteer.</p>
-                </div>
-                <div className="p-5 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                    <Clock className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-sm font-bold text-slate-900">Priority Routing</h3>
-                  <p className="text-xs text-slate-500 leading-relaxed">Automatically highlights shelters facing the largest winter blanket shortfall.</p>
                 </div>
               </div>
             </div>
@@ -833,7 +869,7 @@ export default function App() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">Donors List a Bundle</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Share pickup area, exact address (or Live GPS), phone, and blanket count. Exact address and phone stay private until claimed.
+                  Share pickup area, exact address (or Live GPS), phone, and blanket count. You receive a private 4-digit OTP PIN for handoff verification.
                 </p>
               </div>
 
@@ -844,7 +880,7 @@ export default function App() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-900">Volunteers Claim & Navigate</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Atomic locking assigns one volunteer, instantly unlocking exact address, 1-click Google Maps pin, and donor contact.
+                  Atomic locking assigns one volunteer, unlocking exact address, 1-click Google Maps pin, and donor phone.
                 </p>
               </div>
 
@@ -853,9 +889,9 @@ export default function App() {
                   <span className="text-3xl font-black text-emerald-100 bg-emerald-600 px-3.5 py-1.5 rounded-2xl">03</span>
                   <Building2 className="w-7 h-7 text-emerald-600" />
                 </div>
-                <h3 className="text-xl font-bold text-slate-900">Shelters Receive & Sync</h3>
+                <h3 className="text-xl font-bold text-slate-900">Verify OTP & Sync Shelter</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Use Google Maps to reach the highest-priority night shelter. Remaining blanket needs recalculate automatically.
+                  Volunteer enters the donor's 4-digit OTP PIN and delivers to the priority night shelter, updating stock automatically.
                 </p>
               </div>
             </div>
@@ -877,7 +913,7 @@ export default function App() {
                 <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
                   <li>1-click Live GPS Location auto-fill</li>
                   <li>Exact address & phone stay hidden from strangers</li>
-                  <li>Verify volunteer pickup using your 4-digit Handoff PIN</li>
+                  <li>Private 4-digit OTP PIN ensures authentic handoffs</li>
                 </ul>
               </div>
 
@@ -887,7 +923,7 @@ export default function App() {
                 <ul className="space-y-2 text-sm text-slate-600 list-disc pl-4">
                   <li>Claim available bundles with instant cloud locking</li>
                   <li>1-click Google Maps route & Call Donor after claim</li>
-                  <li>See recommended high-urgency shelters automatically</li>
+                  <li>Verify donor OTP & attach optional shelter drop-off photo</li>
                 </ul>
               </div>
 
@@ -911,9 +947,9 @@ export default function App() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
-                <h3 className="font-bold text-base text-slate-900">How do volunteers find my exact pickup address?</h3>
+                <h3 className="font-bold text-base text-slate-900">How does the 4-digit OTP delivery verification work?</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Only the general neighborhood shows on the public board. As soon as one volunteer claims your bundle, your full address, GPS pin, phone, and Google Maps link unlock for them.
+                  Only the donor sees the 4-digit OTP PIN in My Donations. When the volunteer picks up the blankets, the donor shares the PIN so the volunteer can verify and complete the delivery.
                 </p>
               </div>
               <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-2">
@@ -980,9 +1016,9 @@ export default function App() {
     tab === 'donate' ? 'Post a New Donation' : 'Night Shelters';
 
   const pageDesc =
-    tab === 'available' ? 'Open bundles ready to be claimed by a volunteer. Exact address, phone, and PIN unlock after claiming.' :
-    tab === 'my-donations' ? 'Track your listed donations, view your private 4-digit Handoff PIN, or see who claimed your bundle.' :
-    tab === 'my-claims' ? 'Pickups you claimed. Navigate with Google Maps, pick up from the donor, and deliver to a shelter.' :
+    tab === 'available' ? 'Open bundles ready to be claimed by a volunteer. Exact address, phone, and OTP stay private until claimed.' :
+    tab === 'my-donations' ? 'Track your listed donations and share your private 4-digit OTP PIN with the volunteer at handoff.' :
+    tab === 'my-claims' ? 'Pickups you claimed. Navigate with Google Maps, collect from donor, and enter the donor OTP PIN to deliver.' :
     tab === 'donate' ? 'Enter pickup details or tap Live Location (GPS). Kept private until a volunteer accepts your bundle.' :
     'Monitor registered night shelters, open directions in Google Maps, and update winter blanket needs.';
 
@@ -1295,7 +1331,7 @@ export default function App() {
                         <LifecycleStepper status={p.status} />
 
                         {(p.isOwner || p.isClaimer) && (
-                          <div className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+                          <div className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
                             {p.fullAddress && (
                               <div className="flex items-start justify-between gap-2">
                                 <p className="text-slate-700 font-medium">
@@ -1320,9 +1356,9 @@ export default function App() {
                                   <Phone className="w-3 h-3" /> {p.donorPhone}
                                 </a>
                               )}
-                              {p.handoffPin && (
-                                <span className="font-mono font-bold text-slate-800 bg-white px-2.5 py-1 rounded-lg inline-flex items-center gap-1 border border-slate-200">
-                                  <KeyRound className="w-3 h-3 text-sky-600" /> PIN: {p.handoffPin}
+                              {p.isOwner && p.handoffPin && (
+                                <span className="font-mono font-bold text-indigo-900 bg-indigo-50 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 border border-indigo-200">
+                                  <KeyRound className="w-3 h-3 text-indigo-600" /> Share OTP PIN: {p.handoffPin}
                                 </span>
                               )}
                               {p.claimedBy && (
@@ -1331,6 +1367,12 @@ export default function App() {
                                 </span>
                               )}
                             </div>
+                            {p.deliveryPhotoUrl && (
+                              <div className="pt-1">
+                                <p className="text-[11px] font-bold text-emerald-700 mb-1">Verified Shelter Delivery Proof:</p>
+                                <img src={p.deliveryPhotoUrl} alt="Delivery Proof" className="w-full h-32 object-cover rounded-xl border border-emerald-200" />
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1348,15 +1390,19 @@ export default function App() {
                       )}
 
                       {p.status === 'CLAIMED' && p.isClaimer && (
-                        <div className="flex gap-2.5 items-center pt-1">
+                        <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+                          <p className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                            <KeyRound className="w-3.5 h-3.5 text-emerald-700" /> Complete Delivery (Donor OTP Required)
+                          </p>
+
                           {shelters.length === 0 ? (
-                            <button onClick={() => navigate({ tab: 'shelters' })} className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-sm font-semibold">
+                            <button onClick={() => navigate({ tab: 'shelters' })} className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
                               + Register a Shelter First to Deliver
                             </button>
                           ) : (
                             <>
                               <select
-                                className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 font-medium"
+                                className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-800 font-medium"
                                 value={deliverTarget[p.pickupId] || topPriorityShelterId || ''}
                                 onChange={(e) => setDeliverTarget({ ...deliverTarget, [p.pickupId]: e.target.value })}
                               >
@@ -1366,9 +1412,37 @@ export default function App() {
                                   </option>
                                 ))}
                               </select>
-                              <button onClick={() => handleDeliver(p.pickupId)} className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm">
-                                Deliver
-                              </button>
+
+                              <div className="flex gap-2">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  maxLength={4}
+                                  placeholder="4-digit Donor OTP"
+                                  value={deliverPin[p.pickupId] || ''}
+                                  onChange={(e) => setDeliverPin({ ...deliverPin, [p.pickupId]: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+                                  className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold tracking-widest outline-none focus:border-emerald-500"
+                                />
+                                <button
+                                  disabled={deliveringId === p.pickupId}
+                                  onClick={() => handleDeliver(p.pickupId)}
+                                  className="py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs shadow-sm transition"
+                                >
+                                  {deliveringId === p.pickupId ? 'Verifying...' : 'Verify & Deliver'}
+                                </button>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                                  <Camera className="w-3.5 h-3.5 text-emerald-700" /> Delivery Photo Proof (Optional)
+                                </label>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) => setDeliverPhoto({ ...deliverPhoto, [p.pickupId]: e.target.files?.[0] || null })}
+                                  className="w-full mt-1 text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-white file:text-emerald-700"
+                                />
+                              </div>
                             </>
                           )}
                         </div>
