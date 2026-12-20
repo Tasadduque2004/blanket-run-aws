@@ -5,7 +5,7 @@ import {
   Search, Download, ShieldCheck, MapPin, Clock,
   HelpCircle, Info, Lock, Camera, KeyRound, MoreVertical, Settings, Trash2, Copy,
   Eye, EyeOff, ArrowLeft, MailCheck, ArrowRight, Building2, Gift, ClipboardCheck,
-  Menu, PanelLeftClose, Phone, Navigation, LocateFixed
+  Phone, Navigation, LocateFixed, Check
 } from 'lucide-react';
 import {
   auth, googleProvider, isFirebaseConfigured,
@@ -42,6 +42,37 @@ function timeAgo(ts) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
+function LifecycleStepper({ status }) {
+  const step = status === 'DELIVERED' ? 3 : status === 'CLAIMED' ? 2 : 1;
+  const steps = [
+    { num: 1, label: 'Listed' },
+    { num: 2, label: 'Claimed' },
+    { num: 3, label: 'Delivered' }
+  ];
+  return (
+    <div className="flex items-center gap-1.5 pt-2">
+      {steps.map((s, idx) => {
+        const done = step >= s.num;
+        return (
+          <React.Fragment key={s.num}>
+            <div className="flex items-center gap-1">
+              <span className={`w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center ${
+                done ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-400 border border-slate-200'
+              }`}>
+                {done ? <Check className="w-2.5 h-2.5" /> : s.num}
+              </span>
+              <span className={`text-[11px] font-semibold ${done ? 'text-slate-800' : 'text-slate-400'}`}>
+                {s.label}
+              </span>
+            </div>
+            {idx < 2 && <div className={`flex-1 h-0.5 rounded-full ${step > s.num ? 'bg-sky-600' : 'bg-slate-200'}`} />}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function InfoModal({ infoPage, onClose }) {
   if (!infoPage) return null;
   return (
@@ -63,17 +94,17 @@ function InfoModal({ infoPage, onClose }) {
             <div className="p-5 rounded-2xl bg-sky-50 border border-sky-100 space-y-2">
               <span className="text-xs font-bold text-sky-700 uppercase">Step 01</span>
               <h3 className="font-bold text-slate-900 text-base">List a Bundle</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Enter address (or tap Live GPS Location) and verified mobile. Exact address, phone, and PIN stay hidden until claimed.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Enter pickup area, address (or Live GPS), and mobile number. Exact address, phone, and PIN stay hidden until claimed.</p>
             </div>
             <div className="p-5 rounded-2xl bg-amber-50 border border-amber-100 space-y-2">
               <span className="text-xs font-bold text-amber-700 uppercase">Step 02</span>
               <h3 className="font-bold text-slate-900 text-base">Claim & Navigate</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Volunteer claims the bundle, unlocking full pickup address, 1-click Google Maps route, and donor phone.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Volunteer claims the bundle with atomic locking, unlocking full address, Google Maps pin, and donor phone.</p>
             </div>
             <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-100 space-y-2">
               <span className="text-xs font-bold text-emerald-700 uppercase">Step 03</span>
               <h3 className="font-bold text-slate-900 text-base">Shelter Sync</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">Navigate to the nearest priority shelter via Google Maps and confirm delivery to update stock live.</p>
+              <p className="text-sm text-slate-600 leading-relaxed">Navigate to the highest-priority night shelter via Google Maps and confirm delivery to update stock live.</p>
             </div>
           </div>
         )}
@@ -86,6 +117,9 @@ function InfoModal({ infoPage, onClose }) {
             <p>
               Public listings only display general neighborhood areas. Exact pickup addresses, GPS pins, phone numbers, and 4-digit Handoff PINs are unlocked exclusively for the assigned volunteer.
             </p>
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              <strong className="text-slate-900">Cloud Infrastructure:</strong> Hosted on AWS Amplify with serverless AWS Lambda (Python 3.12), Amazon DynamoDB atomic locking, Amazon S3 pre-signed photo uploads, Amazon CloudWatch logs, and Firebase Authentication.
+            </div>
           </div>
         )}
 
@@ -128,7 +162,6 @@ export default function App() {
   const [showPass, setShowPass] = useState(false);
 
   const [tab, setTab] = useState('available');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickups, setPickups] = useState([]);
   const [shelters, setShelters] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -137,6 +170,7 @@ export default function App() {
   const [toast, setToast] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [raceResult, setRaceResult] = useState(null);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -168,6 +202,7 @@ export default function App() {
     setTab(next.tab);
     setInfoPage(next.infoPage);
     setShowSettings(next.showSettings);
+    setStatusFilter('ALL');
     window.history.pushState(next, '');
   };
 
@@ -548,7 +583,9 @@ export default function App() {
   const activeList = tab === 'available' ? availablePickups : tab === 'my-donations' ? myDonations : myClaims;
   const filteredList = activeList.filter(p => {
     const q = searchQuery.toLowerCase();
-    return !q || p.area?.toLowerCase().includes(q) || p.itemsSummary?.toLowerCase().includes(q);
+    const matchesSearch = !q || p.area?.toLowerCase().includes(q) || p.itemsSummary?.toLowerCase().includes(q);
+    const matchesStatus = tab === 'available' || statusFilter === 'ALL' || p.status === statusFilter;
+    return matchesSearch && matchesStatus;
   });
 
   const totalGap = shelters.reduce((s, sh) => s + Math.max(0, sh.needed - sh.fulfilled), 0);
@@ -566,7 +603,7 @@ export default function App() {
   // ==================== VISITOR LANDING PAGE ====================
   if (!user) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-sky-50 via-white to-slate-50 text-slate-900 flex flex-col justify-between relative overflow-hidden">
+      <div className="min-h-screen bg-gradient-to-b from-sky-50 via-white to-slate-50 bg-grid text-slate-900 flex flex-col justify-between relative overflow-hidden">
         <div className="absolute -top-32 -left-32 w-[500px] h-[500px] bg-sky-200/40 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute top-60 -right-32 w-[500px] h-[500px] bg-indigo-200/35 rounded-full blur-3xl pointer-events-none" />
 
@@ -621,21 +658,21 @@ export default function App() {
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-                <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
+                <div className="p-5 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <h3 className="text-sm font-bold text-slate-900">Atomic Claim Lock</h3>
                   <p className="text-xs text-slate-500 leading-relaxed">Prevents two volunteers from claiming the same pickup bundle simultaneously.</p>
                 </div>
-                <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
+                <div className="p-5 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                     <Navigation className="w-5 h-5" />
                   </div>
                   <h3 className="text-sm font-bold text-slate-900">Live GPS & Maps</h3>
                   <p className="text-xs text-slate-500 leading-relaxed">Exact address, phone, and Google Maps pin unlock only for the assigned volunteer.</p>
                 </div>
-                <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
+                <div className="p-5 rounded-2xl bg-white/95 border border-slate-200 shadow-sm hover:shadow-md transition space-y-2">
                   <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
                     <Clock className="w-5 h-5" />
                   </div>
@@ -927,7 +964,7 @@ export default function App() {
     );
   }
 
-  // ==================== COLLAPSIBLE SIDEBAR SAAS WORKSPACE ====================
+  // ==================== EXECUTIVE TOP-NAV SAAS WORKSPACE ====================
   const allNavItems = [
     { id: 'available', label: 'Available Pickups', icon: Truck, badge: availablePickups.length, roles: ['ALL', 'VOLUNTEER'] },
     { id: 'my-donations', label: 'My Donations', icon: Gift, badge: myDonations.length, roles: ['ALL', 'DONOR'] },
@@ -950,9 +987,10 @@ export default function App() {
     'Monitor registered night shelters, open directions in Google Maps, and update winter blanket needs.';
 
   const contributionTab = myDonations.length === 0 && myClaims.length > 0 ? 'my-claims' : 'my-donations';
+  const userInitial = (user.name || 'U')[0].toUpperCase();
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between">
       <InfoModal infoPage={infoPage} onClose={closeOverlay} />
 
       {toast && (
@@ -964,571 +1002,550 @@ export default function App() {
         </div>
       )}
 
-      {sidebarOpen && (
-        <div
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1px] z-40 lg:hidden"
-        />
-      )}
-
-      {sidebarOpen && (
-        <aside className="fixed lg:sticky top-0 left-0 h-screen w-72 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 z-50 shadow-2xl lg:shadow-none">
-          <div>
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm">
-                  <Snowflake className="w-5 h-5" />
-                </div>
-                <div>
-                  <h1 className="font-extrabold text-base tracking-tight text-slate-900">BlanketRun</h1>
-                  <p className="text-[11px] font-medium text-emerald-600">
-                    {offlineBackupMode ? 'Offline Backup' : `Synced ${lastSynced || 'Now'}`}
-                  </p>
+      <div>
+        <header className="bg-white/95 backdrop-blur-xl border-b border-slate-200 sticky top-0 z-30">
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 pt-3.5 pb-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm">
+                <Snowflake className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-extrabold text-lg tracking-tight text-slate-900">BlanketRun</span>
+                  <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    {offlineBackupMode ? 'Offline Cache' : `Synced ${lastSynced || 'Now'}`}
+                  </span>
                 </div>
               </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 relative">
               <button
-                onClick={() => setSidebarOpen(false)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
-                title="Hide Sidebar"
+                onClick={() => fetchData()}
+                className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 shadow-sm transition"
               >
-                <PanelLeftClose className="w-5 h-5" />
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-sky-600' : ''}`} />
+                <span className="hidden sm:inline">Refresh</span>
               </button>
-            </div>
 
-            <nav className="p-4 space-y-1.5">
-              {navItems.map(item => {
-                const Icon = item.icon;
-                const active = tab === item.id;
-                return (
+              {tab !== 'donate' && (
+                <button
+                  onClick={() => navigate({ tab: 'donate' })}
+                  className="flex items-center gap-1.5 text-xs sm:text-sm font-bold px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white shadow-sm transition"
+                >
+                  <PlusCircle className="w-4 h-4" /> Post Donation
+                </button>
+              )}
+
+              <button
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-700 transition"
+                title="Account & Settings"
+              >
+                <span className="w-6 h-6 rounded-lg bg-sky-600 text-white text-xs font-bold flex items-center justify-center">
+                  {userInitial}
+                </span>
+                <span className="hidden md:inline text-xs font-bold text-slate-800 max-w-[110px] truncate">{user.name}</span>
+                <MoreVertical className="w-4 h-4 text-slate-500" />
+              </button>
+
+              {menuOpen && (
+                <div className="absolute right-0 top-12 w-60 rounded-2xl bg-white border border-slate-200 shadow-2xl py-2 z-50 text-sm font-medium text-slate-700">
+                  <div className="px-4 py-2.5 border-b border-slate-100">
+                    <p className="font-bold text-slate-900 truncate">{user.name}</p>
+                    <p className="text-xs text-slate-400 truncate">{user.email}</p>
+                  </div>
                   <button
-                    key={item.id}
-                    onClick={() => {
-                      navigate({ tab: item.id });
-                      if (window.innerWidth < 1024) setSidebarOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition ${
-                      active
-                        ? 'bg-sky-50 text-sky-700 border border-sky-200/80 shadow-sm'
-                        : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
-                    }`}
+                    onClick={() => { setMenuOpen(false); navigate({ showSettings: true }); }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
                   >
-                    <span className="flex items-center gap-3">
-                      <Icon className={`w-4 h-4 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
-                      {item.label}
-                    </span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                      active ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600'
-                    }`}>
-                      {item.badge}
-                    </span>
+                    <Settings className="w-4 h-4 text-slate-500" /> Settings & Roles
                   </button>
-                );
-              })}
-            </nav>
+                  <button
+                    onClick={() => { setMenuOpen(false); navigate({ infoPage: 'how' }); }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
+                  >
+                    <HelpCircle className="w-4 h-4 text-sky-600" /> How It Works
+                  </button>
+                  <button
+                    onClick={() => { setMenuOpen(false); navigate({ infoPage: 'about' }); }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
+                  >
+                    <Info className="w-4 h-4 text-indigo-600" /> About & Cloud Info
+                  </button>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    onClick={handleLogout}
+                    className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-3"
+                  >
+                    <LogOut className="w-4 h-4" /> Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="p-4 border-t border-slate-100">
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
-              <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
-              <p className="text-xs text-slate-500 truncate">{user.email}</p>
-            </div>
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 flex items-center gap-1 overflow-x-auto">
+            {navItems.map(item => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => navigate({ tab: item.id })}
+                  className={`shrink-0 flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition ${
+                    active
+                      ? 'border-sky-600 text-sky-700 bg-sky-50/50 rounded-t-lg'
+                      : 'border-transparent text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-t-lg'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
+                  {item.label}
+                  <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${
+                    active ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}>
+                    {item.badge}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        </aside>
-      )}
+        </header>
 
-      <div className="flex-1 flex flex-col justify-between min-w-0">
-        <div>
-          <header className="bg-white/90 backdrop-blur-xl border-b border-slate-200 sticky top-0 z-30">
-            <div className="max-w-6xl mx-auto px-5 sm:px-10 py-3.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setSidebarOpen(!sidebarOpen)}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition flex items-center gap-1.5 text-xs font-bold"
-                  title={sidebarOpen ? 'Hide Sidebar' : 'Show Navigation Sidebar'}
-                >
-                  <Menu className="w-4 h-4" /> Menu
-                </button>
-                {!sidebarOpen && (
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-1.5 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white">
-                      <Snowflake className="w-4 h-4" />
-                    </div>
-                    <span className="font-extrabold text-base text-slate-900">BlanketRun</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2.5 relative">
-                <button
-                  onClick={() => fetchData()}
-                  className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 shadow-sm transition"
-                >
-                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-sky-600' : ''}`} />
-                  <span className="hidden sm:inline">Refresh</span>
-                </button>
-
-                {tab !== 'donate' && (
-                  <button
-                    onClick={() => navigate({ tab: 'donate' })}
-                    className="flex items-center gap-1.5 text-xs sm:text-sm font-bold px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white shadow-sm transition"
-                  >
-                    <PlusCircle className="w-4 h-4" /> Post Donation
-                  </button>
-                )}
-
-                <button
-                  onClick={() => setMenuOpen(!menuOpen)}
-                  className="p-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 shadow-sm transition"
-                  title="Settings & Menu"
-                >
-                  <MoreVertical className="w-5 h-5" />
-                </button>
-
-                {menuOpen && (
-                  <div className="absolute right-0 top-12 w-56 rounded-2xl bg-white border border-slate-200 shadow-2xl py-2 z-50 text-sm font-medium text-slate-700">
-                    <div className="px-4 py-2 border-b border-slate-100">
-                      <p className="font-bold text-slate-900 truncate">{user.name}</p>
-                      <p className="text-xs text-slate-400 truncate">{user.email}</p>
-                    </div>
-                    <button
-                      onClick={() => { setMenuOpen(false); navigate({ showSettings: true }); }}
-                      className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
-                    >
-                      <Settings className="w-4 h-4 text-slate-500" /> Settings & Roles
-                    </button>
-                    <button
-                      onClick={() => { setMenuOpen(false); navigate({ infoPage: 'how' }); }}
-                      className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3"
-                    >
-                      <HelpCircle className="w-4 h-4 text-sky-600" /> How It Works
-                    </button>
-                    <div className="my-1 border-t border-slate-100" />
-                    <button
-                      onClick={handleLogout}
-                      className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-3"
-                    >
-                      <LogOut className="w-4 h-4" /> Sign Out
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </header>
-
-          <main className="max-w-6xl w-full mx-auto px-5 sm:px-10 py-8 space-y-8">
+        <main className="max-w-7xl w-full mx-auto px-5 sm:px-8 py-8 space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">{pageTitle}</h2>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">{pageTitle}</h1>
               <p className="text-sm text-slate-500 mt-1">{pageDesc}</p>
             </div>
+          </div>
 
-            {/* Clickable Stats Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <button onClick={() => navigate({ tab: 'available' })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${tab === 'available' ? 'border-sky-400 ring-1 ring-sky-200' : 'border-slate-200 hover:border-sky-300 hover:shadow-md'}`}>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Open Pickups</p>
-                  <p className="text-3xl font-extrabold text-sky-600 mt-1">{availablePickups.length}</p>
-                </div>
-                <div className="p-3 rounded-xl bg-sky-50 text-sky-600"><Truck className="w-6 h-6" /></div>
-              </button>
-              <button onClick={() => navigate({ tab: contributionTab })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${(tab === 'my-donations' || tab === 'my-claims') ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-slate-200 hover:border-emerald-300 hover:shadow-md'}`}>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">My Contributions</p>
-                  <p className="text-3xl font-extrabold text-emerald-600 mt-1">{myDonations.length + myClaims.length}</p>
-                  <p className="text-[11px] font-medium text-slate-500 mt-0.5">{myDonations.length} Donated | {myClaims.length} Claimed</p>
-                </div>
-                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-600"><PackageCheck className="w-6 h-6" /></div>
-              </button>
-              <button onClick={() => navigate({ tab: 'shelters' })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${tab === 'shelters' ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200 hover:border-amber-300 hover:shadow-md'}`}>
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Shelter Shortfall</p>
-                  <p className="text-3xl font-extrabold text-amber-600 mt-1">{totalGap} <span className="text-xs font-medium text-slate-400">units</span></p>
-                </div>
-                <div className="p-3 rounded-xl bg-amber-50 text-amber-600"><ShieldAlert className="w-6 h-6" /></div>
-              </button>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <button onClick={() => navigate({ tab: 'available' })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${tab === 'available' ? 'border-sky-400 ring-1 ring-sky-200' : 'border-slate-200 hover:border-sky-300 hover:shadow-md'}`}>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Open Pickups</p>
+                <p className="text-3xl font-extrabold text-sky-600 mt-1">{availablePickups.length}</p>
+                <p className="text-[11px] font-medium text-slate-400 mt-0.5">Available for volunteer claim</p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-sky-50 text-sky-600"><Truck className="w-6 h-6" /></div>
+            </button>
+            <button onClick={() => navigate({ tab: contributionTab })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${(tab === 'my-donations' || tab === 'my-claims') ? 'border-emerald-400 ring-1 ring-emerald-200' : 'border-slate-200 hover:border-emerald-300 hover:shadow-md'}`}>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">My Contributions</p>
+                <p className="text-3xl font-extrabold text-emerald-600 mt-1">{myDonations.length + myClaims.length}</p>
+                <p className="text-[11px] font-medium text-slate-500 mt-0.5">{myDonations.length} Donated | {myClaims.length} Claimed</p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-emerald-50 text-emerald-600"><PackageCheck className="w-6 h-6" /></div>
+            </button>
+            <button onClick={() => navigate({ tab: 'shelters' })} className={`text-left p-5 rounded-2xl bg-white border shadow-sm flex items-center justify-between transition cursor-pointer ${tab === 'shelters' ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200 hover:border-amber-300 hover:shadow-md'}`}>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Shelter Shortfall</p>
+                <p className="text-3xl font-extrabold text-amber-600 mt-1">{totalGap} <span className="text-xs font-medium text-slate-400">units</span></p>
+                <p className="text-[11px] font-medium text-slate-400 mt-0.5">Across {shelters.length} registered shelters</p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-amber-50 text-amber-600"><ShieldAlert className="w-6 h-6" /></div>
+            </button>
+          </div>
 
-            {raceResult && (
-              <div className="p-5 rounded-2xl bg-indigo-50 border border-indigo-200 shadow-sm space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-indigo-600" /> Simultaneous Claim Test (#{raceResult.pickupId})
-                  </h3>
-                  <button onClick={() => setRaceResult(null)} className="text-indigo-500 hover:text-indigo-800"><X className="w-5 h-5" /></button>
+          {raceResult && (
+            <div className="p-5 rounded-2xl bg-indigo-50 border border-indigo-200 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-indigo-600" /> Simultaneous Claim Lock Test (#{raceResult.pickupId})
+                </h3>
+                <button onClick={() => setRaceResult(null)} className="text-indigo-500 hover:text-indigo-800"><X className="w-5 h-5" /></button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div className={`p-4 rounded-xl border ${raceResult.alpha.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+                  <div className="flex justify-between font-bold">
+                    <span>Volunteer Request A</span>
+                    <span>HTTP {raceResult.alpha.status} ({raceResult.alpha.ms}ms)</span>
+                  </div>
+                  <p className="mt-1 text-xs">{raceResult.alpha.msg}</p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                  <div className={`p-4 rounded-xl border ${raceResult.alpha.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-                    <div className="flex justify-between font-bold">
-                      <span>Volunteer Request A</span>
-                      <span>HTTP {raceResult.alpha.status} ({raceResult.alpha.ms}ms)</span>
-                    </div>
-                    <p className="mt-1 text-xs">{raceResult.alpha.msg}</p>
+                <div className={`p-4 rounded-xl border ${raceResult.beta.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
+                  <div className="flex justify-between font-bold">
+                    <span>Volunteer Request B</span>
+                    <span>HTTP {raceResult.beta.status} ({raceResult.beta.ms}ms)</span>
                   </div>
-                  <div className={`p-4 rounded-xl border ${raceResult.beta.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-                    <div className="flex justify-between font-bold">
-                      <span>Volunteer Request B</span>
-                      <span>HTTP {raceResult.beta.status} ({raceResult.beta.ms}ms)</span>
-                    </div>
-                    <p className="mt-1 text-xs">{raceResult.beta.msg}</p>
-                  </div>
+                  <p className="mt-1 text-xs">{raceResult.beta.msg}</p>
                 </div>
               </div>
-            )}
+            </div>
+          )}
 
-            {(tab === 'available' || tab === 'my-donations' || tab === 'my-claims') && (
-              <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  {(tab === 'my-donations' || tab === 'my-claims') && (
-                    <div className="inline-flex p-1 rounded-xl bg-white border border-slate-200 shadow-sm">
-                      <button
-                        onClick={() => navigate({ tab: 'my-donations' })}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition ${tab === 'my-donations' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                      >
-                        My Donations ({myDonations.length})
-                      </button>
-                      <button
-                        onClick={() => navigate({ tab: 'my-claims' })}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition ${tab === 'my-claims' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                      >
-                        My Deliveries ({myClaims.length})
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="relative flex-1 min-w-[220px] max-w-md">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                    <input
-                      placeholder="Filter by neighborhood or item..."
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-slate-200 text-sm focus:border-sky-500 outline-none shadow-sm"
-                    />
-                  </div>
+          {(tab === 'available' || tab === 'my-donations' || tab === 'my-claims') && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[220px] max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <input
+                    placeholder="Filter by neighborhood or item..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    className="w-full pl-10 pr-4 py-3 rounded-xl bg-white border border-slate-200 text-sm focus:border-sky-500 outline-none shadow-sm"
+                  />
                 </div>
 
-                {filteredList.length === 0 ? (
-                  <div className="p-14 text-center rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
-                    <div className="w-14 h-14 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
-                      <PackageCheck className="w-7 h-7" />
-                    </div>
-                    <h3 className="text-lg font-bold text-slate-900">
-                      {tab === 'available' ? 'No open pickups right now' : tab === 'my-donations' ? 'You have not posted any donations yet' : 'You have not claimed any deliveries yet'}
-                    </h3>
-                    <p className="text-sm text-slate-500 max-w-md mx-auto">
-                      {tab === 'my-claims'
-                        ? 'Browse Available Pickups to claim a bundle and deliver it to a night shelter.'
-                        : 'Post a warm blanket donation bundle in your area to get started.'}
-                    </p>
-                    <button
-                      onClick={() => navigate({ tab: tab === 'my-claims' ? 'available' : 'donate' })}
-                      className="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm transition"
-                    >
-                      {tab === 'my-claims' ? 'Browse Available Pickups' : '+ Post a Donation'}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {filteredList.map(p => (
-                      <div key={p.pickupId} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-5 relative">
-                        <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                              <MapPin className="w-4 h-4 text-sky-600" /> {p.area} <span className="text-slate-300">|</span> {timeAgo(p.createdAt)}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                                p.status === 'AVAILABLE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                                p.status === 'CLAIMED' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                                'bg-sky-50 text-sky-700 border border-sky-200'
-                              }`}>{p.status}</span>
-
-                              <button
-                                onClick={() => setCardMenuId(cardMenuId === p.pickupId ? null : p.pickupId)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                              >
-                                <MoreVertical className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {cardMenuId === p.pickupId && (
-                            <div className="absolute right-5 top-14 w-52 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-20 text-xs font-semibold text-slate-700">
-                              {p.status === 'AVAILABLE' && !p.isOwner && (
-                                <button onClick={() => simulateRaceCondition(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 text-indigo-700">
-                                  <Zap className="w-4 h-4" /> Test Concurrency Lock
-                                </button>
-                              )}
-                              <button
-                                onClick={() => { navigator.clipboard.writeText(p.pickupId); setCardMenuId(null); showToast('Pickup ID copied'); }}
-                                className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2"
-                              >
-                                <Copy className="w-4 h-4 text-slate-400" /> Copy ID (#{p.pickupId})
-                              </button>
-                              {p.isOwner && (
-                                <button onClick={() => handleDeletePickup(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-2">
-                                  <Trash2 className="w-4 h-4" /> Delete My Listing
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          {p.photoUrl && (
-                            <img src={p.photoUrl} alt="Bundle Proof" className="w-full h-44 object-cover rounded-2xl mt-4 border border-slate-100" />
-                          )}
-
-                          <h3 className="text-lg font-bold text-slate-900 mt-4">{p.itemsSummary}</h3>
-                          <p className="text-sm text-slate-500 mt-1">
-                            Quantity: <strong className="text-slate-900">{p.blanketCount} units</strong>
-                            {(p.isOwner || p.isClaimer) && <> | Donor: <span className="font-semibold text-slate-700">{p.donorName}</span></>}
-                          </p>
-
-                          {(p.isOwner || p.isClaimer) && (
-                            <div className="mt-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
-                              {p.fullAddress && (
-                                <div className="flex items-start justify-between gap-2">
-                                  <p className="text-slate-700 font-medium">
-                                    <strong className="text-slate-900">Pickup Address:</strong> {p.fullAddress}
-                                  </p>
-                                  <a
-                                    href={mapsUrl(`${p.fullAddress}, ${p.area}`, p.lat, p.lng)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold"
-                                  >
-                                    <Navigation className="w-3 h-3" /> Maps
-                                  </a>
-                                </div>
-                              )}
-                              <div className="flex flex-wrap gap-2">
-                                {p.donorPhone && (
-                                  <a
-                                    href={`tel:${p.donorPhone}`}
-                                    className="font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1"
-                                  >
-                                    <Phone className="w-3 h-3" /> {p.donorPhone}
-                                  </a>
-                                )}
-                                {p.handoffPin && (
-                                  <span className="font-mono font-bold text-slate-800 bg-white px-2.5 py-1 rounded-lg inline-flex items-center gap-1 border border-slate-200">
-                                    <KeyRound className="w-3 h-3 text-sky-600" /> PIN: {p.handoffPin}
-                                  </span>
-                                )}
-                                {p.claimedBy && (
-                                  <span className="font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                                    Volunteer: {p.claimedBy}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {p.status === 'AVAILABLE' && !p.isOwner && (
-                          <button onClick={() => handleClaim(p.pickupId)} className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-sm transition">
-                            Claim Pickup
-                          </button>
-                        )}
-
-                        {p.status === 'AVAILABLE' && p.isOwner && (
-                          <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-500 text-center">
-                            Waiting for a volunteer to claim your bundle
-                          </div>
-                        )}
-
-                        {p.status === 'CLAIMED' && p.isClaimer && (
-                          <div className="flex gap-2.5 items-center pt-1">
-                            {shelters.length === 0 ? (
-                              <button onClick={() => navigate({ tab: 'shelters' })} className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-sm font-semibold">
-                                + Register a Shelter First to Deliver
-                              </button>
-                            ) : (
-                              <>
-                                <select
-                                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 font-medium"
-                                  value={deliverTarget[p.pickupId] || topPriorityShelterId || ''}
-                                  onChange={(e) => setDeliverTarget({ ...deliverTarget, [p.pickupId]: e.target.value })}
-                                >
-                                  {sortedShelters.map((s, idx) => (
-                                    <option key={s.shelterId} value={s.shelterId}>
-                                      {idx === 0 ? '[PRIORITY] ' : ''}{s.name} (Gap: {Math.max(0, s.needed - s.fulfilled)})
-                                    </option>
-                                  ))}
-                                </select>
-                                <button onClick={() => handleDeliver(p.pickupId)} className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm">
-                                  Deliver
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                {(tab === 'my-donations' || tab === 'my-claims') && (
+                  <div className="flex flex-wrap gap-1.5 bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
+                    {['ALL', 'AVAILABLE', 'CLAIMED', 'DELIVERED'].map(st => (
+                      <button
+                        key={st}
+                        onClick={() => setStatusFilter(st)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          statusFilter === st ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {st}
+                      </button>
                     ))}
                   </div>
                 )}
               </div>
-            )}
 
-            {tab === 'donate' && (
-              <form onSubmit={handleCreatePickup} className="max-w-xl p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+              {loading && pickups.length === 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {[1, 2].map(n => (
+                    <div key={n} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4 animate-pulse">
+                      <div className="h-4 bg-slate-100 rounded w-1/2" />
+                      <div className="h-36 bg-slate-100 rounded-2xl" />
+                      <div className="h-5 bg-slate-100 rounded w-2/3" />
+                      <div className="h-10 bg-slate-100 rounded-xl" />
+                    </div>
+                  ))}
+                </div>
+              ) : filteredList.length === 0 ? (
+                <div className="p-14 text-center rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
+                  <div className="w-14 h-14 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+                    <PackageCheck className="w-7 h-7" />
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900">
+                    {tab === 'available' ? 'No open pickups right now' : tab === 'my-donations' ? 'No donations match this view' : 'No claimed deliveries match this view'}
+                  </h3>
+                  <p className="text-sm text-slate-500 max-w-md mx-auto">
+                    {tab === 'my-claims'
+                      ? 'Browse Available Pickups to claim a bundle and deliver it to a night shelter.'
+                      : 'Post a warm blanket donation bundle in your area to get started.'}
+                  </p>
                   <button
-                    type="button"
-                    disabled={locating}
-                    onClick={() => fillLiveLocation('donor')}
-                    className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                    onClick={() => navigate({ tab: tab === 'my-claims' ? 'available' : 'donate' })}
+                    className="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm transition"
                   >
-                    <LocateFixed className={`w-4 h-4 ${locating ? 'animate-spin' : ''}`} />
-                    {locating ? 'Detecting GPS...' : 'Use Live Location (GPS)'}
-                  </button>
-                  <button type="button" onClick={() => navigate({ tab: 'available' })} className="text-sm font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
-                    <ArrowLeft className="w-4 h-4" /> Back
+                    {tab === 'my-claims' ? 'Browse Available Pickups' : '+ Post a Donation'}
                   </button>
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {filteredList.map(p => (
+                    <div key={p.pickupId} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-5 relative">
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                            <MapPin className="w-4 h-4 text-sky-600" /> {p.area} <span className="text-slate-300">|</span> {timeAgo(p.createdAt)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                              p.status === 'AVAILABLE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                              p.status === 'CLAIMED' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
+                              'bg-sky-50 text-sky-700 border border-sky-200'
+                            }`}>{p.status}</span>
 
-                {donorForm.lat && (
-                  <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center justify-between">
-                    <span>GPS Pin Attached ({donorForm.lat}, {donorForm.lng})</span>
-                    <a href={mapsUrl('', donorForm.lat, donorForm.lng)} target="_blank" rel="noopener noreferrer" className="underline">Verify on Maps</a>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-sm font-semibold text-slate-700">Area / Neighborhood (Public)</label>
-                    <input required placeholder="e.g., Saket, South Delhi" value={donorForm.area} onChange={e => setDonorForm({ ...donorForm, area: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-                  </div>
-                  <div>
-                    <label className="text-sm font-semibold text-slate-700">Contact Phone (Private)</label>
-                    <input type="tel" maxLength={14} required placeholder="10-digit mobile (e.g., 9811234567)" value={donorForm.donorPhone} onChange={e => setDonorForm({ ...donorForm, donorPhone: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-slate-700">Full Pickup Address (Hidden until claimed)</label>
-                  <input required placeholder="e.g., House 24, Block J, Near Saket Metro Gate 2" value={donorForm.fullAddress} onChange={e => setDonorForm({ ...donorForm, fullAddress: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="sm:col-span-2">
-                    <label className="text-sm font-semibold text-slate-700">Items Description</label>
-                    <input required placeholder="e.g., 10 Heavy Woollen Blankets" value={donorForm.itemsSummary} onChange={e => setDonorForm({ ...donorForm, itemsSummary: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-                  </div>
-                  <div>
-                    <label className="text-sm font-semibold text-slate-700">Unit Count</label>
-                    <input type="number" min="1" max="1000" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-                    <Camera className="w-4 h-4 text-sky-600" /> Bundle Photo (Optional)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={e => setPhotoFile(e.target.files?.[0] || null)}
-                    className="w-full mt-1.5 text-sm text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
-                  />
-                </div>
-                <button disabled={uploadingPhoto} type="submit" className="w-full py-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md">
-                  <PlusCircle className="w-5 h-5" /> {uploadingPhoto ? 'Uploading Photo...' : 'Publish Donation Bundle'}
-                </button>
-              </form>
-            )}
-
-            {tab === 'shelters' && (
-              <div className="space-y-6">
-                <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Register Night Shelter</span>
-                    <button
-                      type="button"
-                      disabled={locating}
-                      onClick={() => fillLiveLocation('shelter')}
-                      className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <LocateFixed className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} />
-                      {locating ? 'Detecting GPS...' : 'Use Live GPS Location'}
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 items-end">
-                    <div className="sm:col-span-2">
-                      <label className="text-xs font-semibold text-slate-700">Shelter Name</label>
-                      <input required placeholder="e.g., Yamuna Bazar Night Shelter" value={shelterForm.name} onChange={e => setShelterForm({ ...shelterForm, name: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700">Area / Zone</label>
-                      <input required placeholder="e.g., North Delhi" value={shelterForm.area} onChange={e => setShelterForm({ ...shelterForm, area: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700">Full Address</label>
-                      <input placeholder="e.g., Ring Road Gate 1" value={shelterForm.address} onChange={e => setShelterForm({ ...shelterForm, address: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-slate-700">Units Needed</label>
-                      <input type="number" min="1" max="5000" required value={shelterForm.needed} onChange={e => setShelterForm({ ...shelterForm, needed: Number(e.target.value) })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
-                    </div>
-                    <button type="submit" className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm">
-                      + Add Shelter
-                    </button>
-                  </div>
-                </form>
-
-                {sortedShelters.length === 0 ? (
-                  <div className="p-12 text-center rounded-2xl bg-white border border-slate-200 text-sm text-slate-500">
-                    No shelters registered yet. Add a night shelter above to start tracking deliveries.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                    {sortedShelters.map((s, idx) => {
-                      const pct = Math.min(100, Math.round((s.fulfilled / Math.max(1, s.needed)) * 100));
-                      return (
-                        <div key={s.shelterId} className={`p-6 rounded-2xl bg-white border shadow-sm space-y-4 ${idx === 0 ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}>
-                          <div className="flex justify-between items-start gap-2">
-                            <div>
-                              <h3 className="font-bold text-base text-slate-900">{s.name}</h3>
-                              <p className="text-xs text-slate-500 mt-0.5">{s.address ? `${s.address}, ${s.area}` : s.area}</p>
-                            </div>
-                            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">{s.urgency}</span>
-                          </div>
-                          <div>
-                            <div className="flex justify-between text-xs mb-2">
-                              <span className="text-slate-500 font-semibold">Fulfilled: {s.fulfilled} / {s.needed}</span>
-                              <span className="text-sky-600 font-bold">{pct}%</span>
-                            </div>
-                            <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all" style={{ width: `${pct}%` }} />
-                            </div>
-                          </div>
-                          <div className="flex gap-2">
-                            <a
-                              href={mapsUrl(`${s.name}, ${s.address || ''} ${s.area}`, s.lat, s.lng)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="py-2.5 px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                            <button
+                              onClick={() => setCardMenuId(cardMenuId === p.pickupId ? null : p.pickupId)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
                             >
-                              <Navigation className="w-3.5 h-3.5" /> Maps
-                            </a>
-                            <button onClick={() => handleShelterUpdate(s)} className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
-                              Update Need
+                              <MoreVertical className="w-4 h-4" />
                             </button>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </main>
-        </div>
 
-        <footer className="border-t border-slate-200 bg-white py-4 px-6 sm:px-10 mt-10">
-          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
-            <span>BlanketRun Winter Relief Platform</span>
-            <div className="flex gap-5 font-semibold">
-              <button onClick={() => navigate({ infoPage: 'about' })} className="hover:text-sky-600">About Us</button>
-              <button onClick={() => navigate({ infoPage: 'privacy' })} className="hover:text-sky-600">Privacy Policy</button>
+                        {cardMenuId === p.pickupId && (
+                          <div className="absolute right-5 top-14 w-52 rounded-2xl bg-white border border-slate-200 shadow-xl py-2 z-20 text-xs font-semibold text-slate-700">
+                            {p.status === 'AVAILABLE' && !p.isOwner && (
+                              <button onClick={() => simulateRaceCondition(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2 text-indigo-700">
+                                <Zap className="w-4 h-4" /> Test Concurrency Lock
+                              </button>
+                            )}
+                            <button
+                              onClick={() => { navigator.clipboard.writeText(p.pickupId); setCardMenuId(null); showToast('Pickup ID copied'); }}
+                              className="w-full px-4 py-2.5 text-left hover:bg-slate-50 flex items-center gap-2"
+                            >
+                              <Copy className="w-4 h-4 text-slate-400" /> Copy ID (#{p.pickupId})
+                            </button>
+                            {p.isOwner && (
+                              <button onClick={() => handleDeletePickup(p.pickupId)} className="w-full px-4 py-2.5 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-2">
+                                <Trash2 className="w-4 h-4" /> Delete My Listing
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {p.photoUrl && (
+                          <img src={p.photoUrl} alt="Bundle Proof" className="w-full h-44 object-cover rounded-2xl mt-4 border border-slate-100" />
+                        )}
+
+                        <h3 className="text-lg font-bold text-slate-900 mt-4">{p.itemsSummary}</h3>
+                        <p className="text-sm text-slate-500 mt-1">
+                          Quantity: <strong className="text-slate-900">{p.blanketCount} units</strong>
+                          {(p.isOwner || p.isClaimer) && <> | Donor: <span className="font-semibold text-slate-700">{p.donorName}</span></>}
+                        </p>
+
+                        <LifecycleStepper status={p.status} />
+
+                        {(p.isOwner || p.isClaimer) && (
+                          <div className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+                            {p.fullAddress && (
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-slate-700 font-medium">
+                                  <strong className="text-slate-900">Pickup Address:</strong> {p.fullAddress}
+                                </p>
+                                <a
+                                  href={mapsUrl(`${p.fullAddress}, ${p.area}`, p.lat, p.lng)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold"
+                                >
+                                  <Navigation className="w-3 h-3" /> Maps
+                                </a>
+                              </div>
+                            )}
+                            <div className="flex flex-wrap gap-2">
+                              {p.donorPhone && (
+                                <a
+                                  href={`tel:${p.donorPhone}`}
+                                  className="font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 inline-flex items-center gap-1"
+                                >
+                                  <Phone className="w-3 h-3" /> {p.donorPhone}
+                                </a>
+                              )}
+                              {p.handoffPin && (
+                                <span className="font-mono font-bold text-slate-800 bg-white px-2.5 py-1 rounded-lg inline-flex items-center gap-1 border border-slate-200">
+                                  <KeyRound className="w-3 h-3 text-sky-600" /> PIN: {p.handoffPin}
+                                </span>
+                              )}
+                              {p.claimedBy && (
+                                <span className="font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                                  Volunteer: {p.claimedBy}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {p.status === 'AVAILABLE' && !p.isOwner && (
+                        <button onClick={() => handleClaim(p.pickupId)} className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-sm transition">
+                          Claim Pickup
+                        </button>
+                      )}
+
+                      {p.status === 'AVAILABLE' && p.isOwner && (
+                        <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-500 text-center">
+                          Waiting for a volunteer to claim your bundle
+                        </div>
+                      )}
+
+                      {p.status === 'CLAIMED' && p.isClaimer && (
+                        <div className="flex gap-2.5 items-center pt-1">
+                          {shelters.length === 0 ? (
+                            <button onClick={() => navigate({ tab: 'shelters' })} className="w-full py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-sm font-semibold">
+                              + Register a Shelter First to Deliver
+                            </button>
+                          ) : (
+                            <>
+                              <select
+                                className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-700 font-medium"
+                                value={deliverTarget[p.pickupId] || topPriorityShelterId || ''}
+                                onChange={(e) => setDeliverTarget({ ...deliverTarget, [p.pickupId]: e.target.value })}
+                              >
+                                {sortedShelters.map((s, idx) => (
+                                  <option key={s.shelterId} value={s.shelterId}>
+                                    {idx === 0 ? '[PRIORITY] ' : ''}{s.name} (Gap: {Math.max(0, s.needed - s.fulfilled)})
+                                  </option>
+                                ))}
+                              </select>
+                              <button onClick={() => handleDeliver(p.pickupId)} className="py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm">
+                                Deliver
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
-        </footer>
+          )}
+
+          {tab === 'donate' && (
+            <form onSubmit={handleCreatePickup} className="max-w-xl p-7 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() => fillLiveLocation('donor')}
+                  className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  <LocateFixed className={`w-4 h-4 ${locating ? 'animate-spin' : ''}`} />
+                  {locating ? 'Detecting GPS...' : 'Use Live Location (GPS)'}
+                </button>
+                <button type="button" onClick={() => navigate({ tab: 'available' })} className="text-sm font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1">
+                  <ArrowLeft className="w-4 h-4" /> Back
+                </button>
+              </div>
+
+              {donorForm.lat && (
+                <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center justify-between">
+                  <span>GPS Pin Attached ({donorForm.lat}, {donorForm.lng})</span>
+                  <a href={mapsUrl('', donorForm.lat, donorForm.lng)} target="_blank" rel="noopener noreferrer" className="underline">Verify on Maps</a>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-semibold text-slate-700">Area / Neighborhood (Public)</label>
+                  <input required placeholder="e.g., Saket, South Delhi" value={donorForm.area} onChange={e => setDonorForm({ ...donorForm, area: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                </div>
+                <div>
+                  <label className="text-sm font-semibold text-slate-700">Contact Phone (Private)</label>
+                  <input type="tel" maxLength={14} required placeholder="10-digit mobile (e.g., 9811234567)" value={donorForm.donorPhone} onChange={e => setDonorForm({ ...donorForm, donorPhone: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                </div>
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-slate-700">Full Pickup Address (Hidden until claimed)</label>
+                <input required placeholder="e.g., House 24, Block J, Near Saket Metro Gate 2" value={donorForm.fullAddress} onChange={e => setDonorForm({ ...donorForm, fullAddress: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="text-sm font-semibold text-slate-700">Items Description</label>
+                  <input required placeholder="e.g., 10 Heavy Woollen Blankets" value={donorForm.itemsSummary} onChange={e => setDonorForm({ ...donorForm, itemsSummary: e.target.value })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                </div>
+                <div>
+                  <label className="text-sm font-semibold text-slate-700">Unit Count</label>
+                  <input type="number" min="1" max="1000" required value={donorForm.blanketCount} onChange={e => setDonorForm({ ...donorForm, blanketCount: Number(e.target.value) })} className="w-full mt-1.5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-sky-500 outline-none text-sm" />
+                </div>
+              </div>
+              <div>
+                <label className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-sky-600" /> Bundle Photo (Optional)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={e => setPhotoFile(e.target.files?.[0] || null)}
+                  className="w-full mt-1.5 text-sm text-slate-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100"
+                />
+              </div>
+              <button disabled={uploadingPhoto} type="submit" className="w-full py-3 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md">
+                <PlusCircle className="w-5 h-5" /> {uploadingPhoto ? 'Uploading Photo...' : 'Publish Donation Bundle'}
+              </button>
+            </form>
+          )}
+
+          {tab === 'shelters' && (
+            <div className="space-y-6">
+              <form onSubmit={handleCreateShelter} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Register Night Shelter</span>
+                  <button
+                    type="button"
+                    disabled={locating}
+                    onClick={() => fillLiveLocation('shelter')}
+                    className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <LocateFixed className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} />
+                    {locating ? 'Detecting GPS...' : 'Use Live GPS Location'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-6 gap-4 items-end">
+                  <div className="sm:col-span-2">
+                    <label className="text-xs font-semibold text-slate-700">Shelter Name</label>
+                    <input required placeholder="e.g., Yamuna Bazar Night Shelter" value={shelterForm.name} onChange={e => setShelterForm({ ...shelterForm, name: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700">Area / Zone</label>
+                    <input required placeholder="e.g., North Delhi" value={shelterForm.area} onChange={e => setShelterForm({ ...shelterForm, area: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700">Full Address</label>
+                    <input placeholder="e.g., Ring Road Gate 1" value={shelterForm.address} onChange={e => setShelterForm({ ...shelterForm, address: e.target.value })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700">Units Needed</label>
+                    <input type="number" min="1" max="5000" required value={shelterForm.needed} onChange={e => setShelterForm({ ...shelterForm, needed: Number(e.target.value) })} className="w-full mt-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                  </div>
+                  <button type="submit" className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold shadow-sm">
+                    + Add Shelter
+                  </button>
+                </div>
+              </form>
+
+              {sortedShelters.length === 0 ? (
+                <div className="p-12 text-center rounded-2xl bg-white border border-slate-200 text-sm text-slate-500">
+                  No shelters registered yet. Add a night shelter above to start tracking deliveries.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                  {sortedShelters.map((s, idx) => {
+                    const pct = Math.min(100, Math.round((s.fulfilled / Math.max(1, s.needed)) * 100));
+                    return (
+                      <div key={s.shelterId} className={`p-6 rounded-2xl bg-white border shadow-sm space-y-4 ${idx === 0 ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}>
+                        {idx === 0 && (
+                          <span className="inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                            HIGHEST PRIORITY MATCH
+                          </span>
+                        )}
+                        <div className="flex justify-between items-start gap-2">
+                          <div>
+                            <h3 className="font-bold text-base text-slate-900">{s.name}</h3>
+                            <p className="text-xs text-slate-500 mt-0.5">{s.address ? `${s.address}, ${s.area}` : s.area}</p>
+                          </div>
+                          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">{s.urgency}</span>
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-xs mb-2">
+                            <span className="text-slate-500 font-semibold">Fulfilled: {s.fulfilled} / {s.needed}</span>
+                            <span className="text-sky-600 font-bold">{pct}%</span>
+                          </div>
+                          <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <a
+                            href={mapsUrl(`${s.name}, ${s.address || ''} ${s.area}`, s.lat, s.lng)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="py-2.5 px-3.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                          >
+                            <Navigation className="w-3.5 h-3.5" /> Maps
+                          </a>
+                          <button onClick={() => handleShelterUpdate(s)} className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                            Update Need
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </main>
       </div>
+
+      <footer className="border-t border-slate-200 bg-white py-4 px-6 sm:px-8 mt-10">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+          <span>BlanketRun Winter Relief Platform - Powered by AWS</span>
+          <div className="flex gap-5 font-semibold">
+            <button onClick={() => navigate({ infoPage: 'about' })} className="hover:text-sky-600">About Us</button>
+            <button onClick={() => navigate({ infoPage: 'privacy' })} className="hover:text-sky-600">Privacy Policy</button>
+          </div>
+        </div>
+      </footer>
 
       {showSettings && (
         <div className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
