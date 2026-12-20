@@ -263,12 +263,16 @@ export default function App() {
     }
   }, []);
 
-  const fetchData = async (activeEmail) => {
-    const emailParam = activeEmail !== undefined ? activeEmail : (user?.email || '');
+  const getAuthHeaders = async () => {
+    const token = auth?.currentUser ? await auth.currentUser.getIdToken() : '';
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
+  const fetchData = async () => {
     setLoading(true);
     try {
-      const url = emailParam ? `${API_URL}?email=${encodeURIComponent(emailParam)}` : API_URL;
-      const res = await fetch(url);
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch(API_URL, { headers: authHeaders });
       if (!res.ok) throw new Error('API Error');
       const data = await res.json();
       const pList = data.pickups || [];
@@ -301,7 +305,7 @@ export default function App() {
     if (!user?.email) return;
     fetchData(user.email);
     const id = setInterval(() => {
-      fetch(`${API_URL}?email=${encodeURIComponent(user.email)}`)
+      getAuthHeaders().then(h => fetch(API_URL, { headers: h }))
         .then(r => r.ok ? r.json() : null)
         .then(d => {
           if (d) {
@@ -389,9 +393,10 @@ export default function App() {
 
   const postAction = async (payload) => {
     const t0 = performance.now();
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(API_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(payload)
     });
     const data = await res.json();
@@ -473,8 +478,8 @@ export default function App() {
     setCardMenuId(null);
     showToast('Testing simultaneous claim protection...', 'info');
     const [r1, r2] = await Promise.all([
-      postAction({ action: 'claim_pickup', pickupId, volunteerName: 'Volunteer-Alpha', userEmail: 'alpha@test.in' }),
-      postAction({ action: 'claim_pickup', pickupId, volunteerName: 'Volunteer-Beta', userEmail: 'beta@test.in' })
+      postAction({ action: 'claim_pickup', pickupId, volunteerLabel: 'Volunteer-Alpha' }),
+      postAction({ action: 'claim_pickup', pickupId, volunteerLabel: 'Volunteer-Beta' })
     ]);
     setRaceResult({
       pickupId,
@@ -1689,3 +1694,4 @@ export default function App() {
     </div>
   );
 }
+
